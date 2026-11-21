@@ -1,0 +1,481 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "look.json, look format v1",
+  "description": "A look for the Claude Code looks mod. This schema is for editors; checker/look-check.js is the authority and checks more (scene contents, palette contrast, shader allowlist, sizes).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "id",
+    "author",
+    "name",
+    "version",
+    "description",
+    "license",
+    "tags",
+    "palette",
+    "scenes",
+    "variants",
+    "shader"
+  ],
+  "properties": {
+    "format": {
+      "const": 1,
+      "description": "The format version. A mod refuses a format it does not know."
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,48}$",
+      "description": "The look id; the folder name under looks/<author>/."
+    },
+    "author": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,38}$",
+      "description": "A handle the author picks, not tied to a GitHub login. The full reference is <author>/<id>."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "The display name; the mod uses it as the palette label."
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+      "description": "A semantic version, such as 1.0.0."
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "license": {
+      "type": "string",
+      "pattern": "^\\S+$",
+      "description": "An SPDX license id for the look, such as CC-BY-4.0."
+    },
+    "tags": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "string",
+        "maxLength": 32,
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "description": "Up to 8 lowercase words."
+    },
+    "palette": {
+      "type": "object",
+      "description": "Exactly the makeColors input from make-colors.js, minus label and id (the mod fills label from name): roles, contrast, only, codeTheme, light, dark. The checker runs makeColors on it.",
+      "not": {
+        "anyOf": [
+          {
+            "required": [
+              "label"
+            ]
+          },
+          {
+            "required": [
+              "id"
+            ]
+          }
+        ]
+      }
+    },
+    "scenes": {
+      "type": "object",
+      "description": "Scene name to its SVG file and alt text.",
+      "propertyNames": {
+        "pattern": "^[a-z0-9-]{1,32}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "file",
+          "alt"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "pattern": "^scenes/[a-z0-9-]{1,32}\\.svg$"
+          },
+          "alt": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "backdrop": {
+      "$ref": "#/$defs/backdrop",
+      "description": "Absent: the app's own. A scene, or a still ground (color, gradient or vector)."
+    },
+    "variants": {
+      "type": "array",
+      "description": "Ordered; the first variant whose when matches replaces backdrop. Variants change the backdrop only.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "when",
+          "backdrop"
+        ],
+        "properties": {
+          "when": {
+            "$ref": "#/$defs/when"
+          },
+          "backdrop": {
+            "$ref": "#/$defs/backdrop"
+          }
+        }
+      }
+    },
+    "shader": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "null, or a shader the mod ships that the checker allows for this look (v1: candy-paint for raurfang/candy-console only)."
+    }
+  },
+  "$defs": {
+    "rawColor": {
+      "type": "string",
+      "pattern": "^(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|(?:rgba?|hsla?)\\((?:[\\d.,%\\s/+-]|deg)+\\))$",
+      "description": "#hex, or rgb(), rgba(), hsl(), hsla() of numbers."
+    },
+    "groundColor": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/rawColor"
+        },
+        {
+          "const": "transparent"
+        },
+        {
+          "enum": [
+            "surface-0",
+            "surface-1",
+            "surface-2",
+            "surface-3",
+            "text-primary",
+            "text-secondary",
+            "text-muted",
+            "text-disabled",
+            "fill-primary",
+            "on-primary",
+            "border",
+            "border-strong",
+            "border-stronger",
+            "fill-accent",
+            "text-accent",
+            "bg-accent",
+            "on-accent",
+            "border-accent",
+            "fill-danger",
+            "text-danger",
+            "bg-danger",
+            "on-danger",
+            "border-danger",
+            "fill-success",
+            "text-success",
+            "bg-success",
+            "on-success",
+            "border-success",
+            "fill-warning",
+            "text-warning",
+            "bg-warning",
+            "on-warning",
+            "border-warning",
+            "fill-pro",
+            "text-pro",
+            "bg-pro",
+            "on-pro",
+            "border-pro"
+          ]
+        }
+      ],
+      "description": "A raw color, transparent, or a design-system color name."
+    },
+    "glass": {
+      "anyOf": [
+        {
+          "const": false
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "blur": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 64
+            },
+            "opacity": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "tint": {
+              "$ref": "#/$defs/rawColor"
+            }
+          }
+        }
+      ]
+    },
+    "size": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 256
+        },
+        {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 256
+        }
+      ],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "gradient": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stops"
+      ],
+      "properties": {
+        "stops": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 16,
+          "items": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/groundColor"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "at",
+                  "color"
+                ],
+                "properties": {
+                  "at": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "color": {
+                    "$ref": "#/$defs/groundColor"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "angle": {
+          "type": "number",
+          "minimum": -360,
+          "maximum": 360
+        },
+        "shape": {
+          "enum": [
+            "linear",
+            "radial"
+          ]
+        },
+        "size": {
+          "$ref": "#/$defs/size"
+        },
+        "repeat": {
+          "type": "boolean"
+        }
+      }
+    },
+    "vector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "viewBox",
+        "paths"
+      ],
+      "properties": {
+        "viewBox": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 256
+            },
+            {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 256
+                },
+                {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 256
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          ]
+        },
+        "paths": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16384
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "d"
+                ],
+                "properties": {
+                  "d": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 16384
+                  },
+                  "strokeWidth": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 64
+                  },
+                  "color": {
+                    "$ref": "#/$defs/groundColor"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "color": {
+          "$ref": "#/$defs/groundColor"
+        },
+        "size": {
+          "$ref": "#/$defs/size"
+        },
+        "repeat": {
+          "type": "boolean"
+        }
+      }
+    },
+    "backdrop": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "scene"
+          ],
+          "properties": {
+            "scene": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]{1,32}$"
+            },
+            "glass": {
+              "$ref": "#/$defs/glass"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "color"
+          ],
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/groundColor"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "gradient"
+          ],
+          "properties": {
+            "gradient": {
+              "$ref": "#/$defs/gradient"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "vector"
+          ],
+          "properties": {
+            "vector": {
+              "$ref": "#/$defs/vector"
+            }
+          }
+        }
+      ]
+    },
+    "when": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "All keys optional; all present keys must match, in local time.",
+      "properties": {
+        "months": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          }
+        },
+        "weekdays": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 7
+          },
+          "description": "1 is Monday, 7 is Sunday."
+        },
+        "hours": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 23
+          }
+        },
+        "dates": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^\\d{2}-\\d{2}(?:\\.\\.\\d{2}-\\d{2})?$"
+          },
+          "description": "MM-DD or MM-DD..MM-DD; a range may wrap the year end."
+        }
+      }
+    }
+  }
+}
