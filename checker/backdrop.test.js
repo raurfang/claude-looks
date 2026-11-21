@@ -86,3 +86,13 @@ test('a variant backdrop is checked under its path', () => {
   assertOneError(variantErrorsFor({ gradient: { stops: ['#000000'] } }), 'variants[0].backdrop.gradient.stops')
   assertOneError(variantErrorsFor({ scene: 'main', glass: { blur: 65 } }), 'variants[0].backdrop.glass.blur')
 })
+
+// ThemeVector: a path with no color of its own and no vector color draws nothing, and a surface
+// refuses a drawing left with no path; `d` must be whole path data with no number past 1,000,000.
+fails('a vector with no color on it or any path', { vector: { viewBox: 24, paths: ['M0 0h24v24H0z'] } }, 'backdrop.vector.color')
+passes('a vector with a color on one path only', { vector: { viewBox: 24, paths: ['M0 0h1v1z', { d: 'M2 2h1v1z', color: '#fff' }] } })
+fails('path data that is not path data', { vector: { viewBox: 24, paths: ['hello world'], color: '#fff' } }, 'backdrop.vector.paths[0]')
+fails('path data that does not start with a moveto', { vector: { viewBox: 24, paths: ['L0 0h1'], color: '#fff' } }, 'backdrop.vector.paths[0]')
+fails('a path number past 1,000,000', { vector: { viewBox: 24, paths: ['M0 0h2000000'], color: '#fff' } }, 'backdrop.vector.paths[0]')
+fails('a path number past 1,000,000 in exponent form', { vector: { viewBox: 24, paths: ['M0 0h2e7'], color: '#fff' } }, 'backdrop.vector.paths[0]')
+passes('path data with exponents, signs and arcs', { vector: { viewBox: 24, paths: ['m1e2-1.5.5 a2 2 0 0 1 4 4 c-1,1 1,1 0,0 Z'], color: '#fff' } })

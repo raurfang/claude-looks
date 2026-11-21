@@ -92,6 +92,9 @@ the contrast Desktop requires, and the checker refuses the look.
   - a vector drawing: `{ "vector": { "viewBox": 24, "paths": ["M0 0h24v24H0z"], "color": "border" } }`,
     `viewBox` a number or `[w, h]` from 1 to 256, 1 to 64 paths, each path data of at most 16,384
     characters or `{ "d", "strokeWidth", "color" }` with `strokeWidth` above 0 and at most 64.
+    Path data starts with `M` or `m`, holds only path commands and numbers, and no number past
+    1,000,000. Give the vector a `color`, or at least one path its own: a path with neither draws
+    nothing.
 
   Gradients and vectors also take `size` (`[w, h]`, each 1 to 256) and `repeat` (true or false).
   A color in a still ground is a raw color, `transparent`, or a design-system color name such as

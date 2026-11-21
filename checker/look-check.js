@@ -625,8 +625,13 @@ const BACKDROP = {
   side: [1, 256],
   paths: [1, 64],
   d: 16384,
+  pathNumber: 1000000,
   strokeWidth: 64,
 }
+
+// SVG path data: a moveto first, then only path commands, numbers, separators and whitespace.
+const PATH_DATA = /^\s*[Mm][MmZzLlHhVvCcSsQqTtAa0-9eE.,+\-\s]*$/
+const PATH_NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g
 
 const KINDS = ['scene', 'color', 'gradient', 'vector']
 
@@ -804,9 +809,18 @@ function checkVector(vector, path, groundColor, errors) {
   const checkD = (d, at) => {
     if (!(typeof d === 'string' && d.length >= 1 && d.length <= BACKDROP.d)) {
       errors.push(`${at}: path data must be 1 to ${BACKDROP.d} characters; got ${typeof d === 'string' ? `${d.length}` : shown(d)}`)
+    } else if (!PATH_DATA.test(d)) {
+      errors.push(`${at}: must be SVG path data starting with M or m, using only path commands and numbers`)
+    } else if ((d.match(PATH_NUMBER) ?? []).some(number => Math.abs(Number(number)) > BACKDROP.pathNumber)) {
+      errors.push(`${at}: path data holds a number past ${BACKDROP.pathNumber}, which a surface refuses`)
     }
   }
 
+  // A path with neither its own color nor the vector's draws nothing, and a surface refuses a
+  // drawing left with no path.
+  if (!Object.hasOwn(vector, 'color') && !paths.some(entry => isRecord(entry) && Object.hasOwn(entry, 'color'))) {
+    errors.push(`${path}.color: required when no path names its own color; otherwise nothing is drawn`)
+  }
   paths.forEach((entry, i) => {
     const at = `${path}.paths[${i}]`
 
