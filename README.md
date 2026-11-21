@@ -26,4 +26,32 @@ npm test
 node checker/cli.mjs looks/<author>/<id>
 ```
 
+## Build the gallery locally
+
+`scripts/build-index.mjs` checks every look and writes the site to `_site/` (gitignored):
+`index.json`, each look's files under `looks/<author>/<id>/<version>/`, a zip per look at
+`looks/<author>/<id>/<version>.zip`, the gallery pages and `assets/`. One look with a checker
+error stops the build, and nothing is written.
+
+```
+node scripts/build-index.mjs
+python3 -m http.server -d _site 8000
+```
+
+Then open http://localhost:8000/. The look pages paint a mock transcript with the look's resolved
+colors; it is an approximation of the app, not a screenshot.
+
+## Publishing
+
+The repo is built locally first. To publish it:
+
+1. Create the public repo `claude-looks` under the personal GitHub account (`raurfang`).
+2. Add it as `origin` and push `main`:
+   `git remote add origin git@github.com:raurfang/claude-looks.git && git push -u origin main`
+3. In the repo's Settings, Pages, set Source to "GitHub Actions".
+
+`.github/workflows/pages.yml` then runs on every push to `main`: tests, build, deploy. The site is
+served at https://raurfang.github.io/claude-looks/, which the looks mod uses as its default
+library (`index.json` at the site root).
+
 Code: MIT. Each look carries its own license in look.json.
