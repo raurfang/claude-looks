@@ -87,6 +87,7 @@ function checkInto(result, look, readScene, options) {
   checkPalette(look, result)
   checkShader(look, typeof options.ref === 'string' ? options.ref : `${look.author}/${look.id}`, errors)
   checkVariants(look.variants, errors)
+  checkBackdrops(look, errors)
 }
 
 function checkStructure(look, errors) {
@@ -479,4 +480,234 @@ export function pickBackdrop(look, now) {
   const match = variants.find(variant => isRecord(variant) && whenMatches(variant.when, now))
 
   return match !== undefined ? match.backdrop : isRecord(look) ? look.backdrop : undefined
+}
+
+// The design system's color names, from ThemeColorName in the engine types (claude-code.d.ts
+// 2.1.326). A surface works each one out from the look's colors, or the app's own where the look
+// gives none, so any of them is a valid ground color.
+export const COLOR_NAMES = Object.freeze([
+  'surface-0', 'surface-1', 'surface-2', 'surface-3',
+  'text-primary', 'text-secondary', 'text-muted', 'text-disabled',
+  'fill-primary', 'on-primary', 'border', 'border-strong', 'border-stronger',
+  'fill-accent', 'text-accent', 'bg-accent', 'on-accent', 'border-accent',
+  'fill-danger', 'text-danger', 'bg-danger', 'on-danger', 'border-danger',
+  'fill-success', 'text-success', 'bg-success', 'on-success', 'border-success',
+  'fill-warning', 'text-warning', 'bg-warning', 'on-warning', 'border-warning',
+  'fill-pro', 'text-pro', 'bg-pro', 'on-pro', 'border-pro',
+])
+
+const COLOR_NAME_SET = new Set(COLOR_NAMES)
+
+// Backdrop limits from the engine types (ThemeBackdropGlass, ThemeGradient, ThemeVector,
+// ThemeTiling in claude-code.d.ts 2.1.326).
+const BACKDROP = {
+  blur: [0, 64],
+  opacity: [0, 1],
+  stops: [2, 16],
+  angle: [-360, 360],
+  side: [1, 256],
+  paths: [1, 64],
+  d: 16384,
+  strokeWidth: 64,
+}
+
+const KINDS = ['scene', 'color', 'gradient', 'vector']
+
+// A raw color: #hex, or rgb(), rgba(), hsl(), hsla() of numbers. Names and theme keys are not raw.
+const RAW_COLOR = /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\((?:[\d.,%\s/+-]|deg)+\))$/i
+
+const isRawColor = value => typeof value === 'string' && RAW_COLOR.test(value)
+const isNumberIn = (value, [min, max]) => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+
+function checkBackdrops(look, errors) {
+  const tokenNames = COLOR_NAME_SET
+
+  if (Object.hasOwn(look, 'backdrop')) {
+    checkBackdrop(look.backdrop, 'backdrop', tokenNames, errors)
+  }
+  if (Array.isArray(look.variants)) {
+    look.variants.forEach((variant, i) => {
+      if (isRecord(variant) && isRecord(variant.backdrop)) {
+        checkBackdrop(variant.backdrop, `variants[${i}].backdrop`, tokenNames, errors)
+      }
+    })
+  }
+}
+
+function checkBackdrop(backdrop, path, tokenNames, errors) {
+  if (!isRecord(backdrop)) {
+    errors.push(`${path}: must be an object; got ${shown(backdrop)}`)
+    return
+  }
+  const kinds = KINDS.filter(kind => Object.hasOwn(backdrop, kind))
+
+  if (kinds.length !== 1) {
+    errors.push(
+      kinds.length === 0
+        ? `${path}: needs one of ${KINDS.join(', ')}`
+        : `${path}: takes one of ${KINDS.join(', ')}; got ${kinds.join(' and ')}`,
+    )
+    return
+  }
+  const [kind] = kinds
+  const groundColor = (value, at) => {
+    if (!(isRawColor(value) || value === 'transparent' || (typeof value === 'string' && tokenNames.has(value)))) {
+      errors.push(`${at}: must be a raw color (#hex, rgb(), hsl()), transparent, or a design-system color name; got ${shown(value)}`)
+    }
+  }
+
+  for (const key of Object.keys(backdrop)) {
+    if (key === kind || (key === 'glass' && kind === 'scene')) {
+      continue
+    }
+    errors.push(key === 'glass' ? `${path}.glass: a still ground takes no glass; only a scene backdrop does` : `${path}.${key}: unknown key`)
+  }
+
+  if (kind === 'scene') {
+    if (Object.hasOwn(backdrop, 'glass')) {
+      checkGlass(backdrop.glass, `${path}.glass`, errors)
+    }
+  } else if (kind === 'color') {
+    groundColor(backdrop.color, `${path}.color`)
+  } else if (kind === 'gradient') {
+    checkGradient(backdrop.gradient, `${path}.gradient`, groundColor, errors)
+  } else {
+    checkVector(backdrop.vector, `${path}.vector`, groundColor, errors)
+  }
+}
+
+function checkKeys(value, allowed, path, errors) {
+  for (const key of Object.keys(value)) {
+    if (!allowed.includes(key)) {
+      errors.push(`${path}.${key}: unknown key`)
+    }
+  }
+}
+
+function checkGlass(glass, path, errors) {
+  if (glass === false) {
+    return
+  }
+  if (!isRecord(glass)) {
+    errors.push(`${path}: must be false or an object { blur?, opacity?, tint? }; got ${shown(glass)}`)
+    return
+  }
+  checkKeys(glass, ['blur', 'opacity', 'tint'], path, errors)
+  if (Object.hasOwn(glass, 'blur') && !isNumberIn(glass.blur, BACKDROP.blur)) {
+    errors.push(`${path}.blur: must be a number from 0 to 64; got ${shown(glass.blur)}`)
+  }
+  if (Object.hasOwn(glass, 'opacity') && !isNumberIn(glass.opacity, BACKDROP.opacity)) {
+    errors.push(`${path}.opacity: must be a number from 0 to 1; got ${shown(glass.opacity)}`)
+  }
+  if (Object.hasOwn(glass, 'tint') && !isRawColor(glass.tint)) {
+    errors.push(`${path}.tint: must be a raw color (#hex, rgb(), rgba(), hsl(), hsla()); a name is refused; got ${shown(glass.tint)}`)
+  }
+}
+
+function checkTiling(value, path, errors) {
+  if (Object.hasOwn(value, 'size')) {
+    const { size } = value
+
+    if (!(Array.isArray(size) && size.length === 2 && size.every(side => isNumberIn(side, BACKDROP.side)))) {
+      errors.push(`${path}.size: must be [width, height], each from 1 to 256; got ${shown(size)}`)
+    }
+  }
+  if (Object.hasOwn(value, 'repeat') && typeof value.repeat !== 'boolean') {
+    errors.push(`${path}.repeat: must be true or false; got ${shown(value.repeat)}`)
+  }
+}
+
+function checkGradient(gradient, path, groundColor, errors) {
+  if (!isRecord(gradient)) {
+    errors.push(`${path}: must be an object { stops, angle?, shape?, size?, repeat? }; got ${shown(gradient)}`)
+    return
+  }
+  checkKeys(gradient, ['stops', 'angle', 'shape', 'size', 'repeat'], path, errors)
+  checkTiling(gradient, path, errors)
+
+  const { stops } = gradient
+
+  if (!(Array.isArray(stops) && stops.length >= BACKDROP.stops[0] && stops.length <= BACKDROP.stops[1])) {
+    errors.push(`${path}.stops: must be a list of 2 to 16 stops; got ${Array.isArray(stops) ? `${stops.length}` : shown(stops)}`)
+  } else {
+    // A bare color takes the place its index gives; the places must run in order.
+    const places = []
+    let placed = true
+
+    stops.forEach((stop, i) => {
+      const at = `${path}.stops[${i}]`
+
+      if (isRecord(stop)) {
+        checkKeys(stop, ['at', 'color'], at, errors)
+        groundColor(stop.color, `${at}.color`)
+        if (isNumberIn(stop.at, [0, 1])) {
+          places.push(stop.at)
+        } else {
+          errors.push(`${at}.at: must be a number from 0 to 1; got ${shown(stop.at)}`)
+          placed = false
+        }
+      } else {
+        groundColor(stop, at)
+        places.push(i / (stops.length - 1))
+      }
+    })
+    if (placed && places.some((place, i) => i > 0 && place < places[i - 1])) {
+      errors.push(`${path}.stops: the stops' places must run in order from 0 to 1; got ${places.map(p => Number(p.toFixed(3))).join(', ')}`)
+    }
+  }
+  if (Object.hasOwn(gradient, 'angle') && !isNumberIn(gradient.angle, BACKDROP.angle)) {
+    errors.push(`${path}.angle: must be a number from -360 to 360; got ${shown(gradient.angle)}`)
+  }
+  if (Object.hasOwn(gradient, 'shape') && gradient.shape !== 'linear' && gradient.shape !== 'radial') {
+    errors.push(`${path}.shape: must be linear or radial; got ${shown(gradient.shape)}`)
+  }
+}
+
+function checkVector(vector, path, groundColor, errors) {
+  if (!isRecord(vector)) {
+    errors.push(`${path}: must be an object { viewBox, paths, color?, size?, repeat? }; got ${shown(vector)}`)
+    return
+  }
+  checkKeys(vector, ['viewBox', 'paths', 'color', 'size', 'repeat'], path, errors)
+  checkTiling(vector, path, errors)
+
+  const { viewBox, paths } = vector
+  const sideOk = side => isNumberIn(side, BACKDROP.side)
+
+  if (!(sideOk(viewBox) || (Array.isArray(viewBox) && viewBox.length === 2 && viewBox.every(sideOk)))) {
+    errors.push(`${path}.viewBox: must be a number or [width, height], each from 1 to 256; got ${shown(viewBox)}`)
+  }
+  if (Object.hasOwn(vector, 'color')) {
+    groundColor(vector.color, `${path}.color`)
+  }
+  if (!(Array.isArray(paths) && paths.length >= BACKDROP.paths[0] && paths.length <= BACKDROP.paths[1])) {
+    errors.push(`${path}.paths: must be a list of 1 to 64 paths; got ${Array.isArray(paths) ? `${paths.length}` : shown(paths)}`)
+    return
+  }
+  const checkD = (d, at) => {
+    if (!(typeof d === 'string' && d.length >= 1 && d.length <= BACKDROP.d)) {
+      errors.push(`${at}: path data must be 1 to ${BACKDROP.d} characters; got ${typeof d === 'string' ? `${d.length}` : shown(d)}`)
+    }
+  }
+
+  paths.forEach((entry, i) => {
+    const at = `${path}.paths[${i}]`
+
+    if (typeof entry === 'string') {
+      checkD(entry, at)
+      return
+    }
+    if (!isRecord(entry)) {
+      errors.push(`${at}: must be a string or { d, strokeWidth?, color? }; got ${shown(entry)}`)
+      return
+    }
+    checkKeys(entry, ['d', 'strokeWidth', 'color'], at, errors)
+    checkD(entry.d, `${at}.d`)
+    if (Object.hasOwn(entry, 'strokeWidth') && !(typeof entry.strokeWidth === 'number' && entry.strokeWidth > 0 && entry.strokeWidth <= BACKDROP.strokeWidth)) {
+      errors.push(`${at}.strokeWidth: must be above 0 and at most 64; got ${shown(entry.strokeWidth)}`)
+    }
+    if (Object.hasOwn(entry, 'color')) {
+      groundColor(entry.color, `${at}.color`)
+    }
+  })
 }
