@@ -1,0 +1,168 @@
+// Builds the library site into an output folder (default _site/): index.json, every look's files
+// under looks/<author>/<id>/<version>/, and a zip per look at looks/<author>/<id>/<version>.zip.
+// Every look is checked first; one checker error fails the whole build and nothing is written.
+//
+//   node scripts/build-index.mjs
+
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, relative, resolve, isAbsolute } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { checkLook } from '../checker/look-check.js'
+import { checkFolderPath, readLookFolder } from '../checker/read-folder.mjs'
+import { modesOf, swatchesFor } from './swatches.mjs'
+
+const sha256 = text => createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex')
+
+// ISO time without milliseconds, as the spec's example shows it.
+const isoSeconds = date => date.toISOString().replace(/\.\d{3}Z$/, 'Z')
+
+const inside = (parent, child) => {
+  const path = relative(parent, child)
+  return path === '' || (!path.startsWith('..') && !isAbsolute(path))
+}
+
+// Every looks/<author>/<id> folder under root, sorted. A symlink where a folder should be is an
+// error: the build publishes what it reads, and a link could reach outside the repo.
+function lookFolders(root) {
+  const folders = []
+  const errors = []
+  const looks = join(root, 'looks')
+  const entries = dir => readdirSync(dir, { withFileTypes: true }).filter(entry => !entry.name.startsWith('.'))
+
+  for (const author of entries(looks)) {
+    if (author.isSymbolicLink()) {
+      errors.push(`looks/${author.name}: is a symlink; a look holds plain files only`)
+      continue
+    }
+    if (!author.isDirectory()) {
+      continue
+    }
+    for (const id of entries(join(looks, author.name))) {
+      if (id.isSymbolicLink()) {
+        errors.push(`looks/${author.name}/${id.name}: is a symlink; a look holds plain files only`)
+      } else if (id.isDirectory()) {
+        folders.push({ ref: `${author.name}/${id.name}`, folder: join(looks, author.name, id.name) })
+      }
+    }
+  }
+  folders.sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0))
+  return { folders, errors }
+}
+
+function writeFile(path, text) {
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, text)
+}
+
+// The look folder as a zip whose top folder is <id>: look.json and scenes/ only.
+function writeZip(zipPath, id, files) {
+  const staging = mkdtempSync(join(tmpdir(), 'look-zip-'))
+
+  try {
+    for (const [path, text] of Object.entries(files)) {
+      writeFile(join(staging, id, path), text)
+    }
+    mkdirSync(dirname(zipPath), { recursive: true })
+    const result = spawnSync('zip', ['-r', '-X', '-q', zipPath, id], { cwd: staging, encoding: 'utf8' })
+    if (result.error || result.status !== 0) {
+      throw new Error(`zip failed for ${id}: ${result.error?.message ?? result.stderr}`)
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}
+
+// Reads and checks every look. Returns { entries, warnings } or throws one Error listing every
+// failing look with its errors.
+function checkAll(root) {
+  const { folders, errors: folderErrors } = lookFolders(root)
+  const failures = folderErrors.map(error => `FAIL ${error}`)
+  const warnings = []
+  const checked = []
+
+  for (const { ref, folder } of folders) {
+    const { look, files, errors: readErrors } = readLookFolder(folder)
+    const errors = [...readErrors]
+
+    if (look !== undefined) {
+      const pathError = checkFolderPath(folder, look)
+      if (pathError) {
+        errors.push(pathError)
+      }
+      const result = checkLook(look, file => files[file])
+      errors.push(...result.errors)
+      warnings.push(...result.warnings.map(warning => `${ref}: ${warning}`))
+      if (errors.length === 0) {
+        checked.push({ ref, folder, look, files, check: result })
+      }
+    }
+    if (errors.length > 0) {
+      failures.push([`FAIL ${ref}`, ...errors.map(error => `  ${error}`)].join('\n'))
+    }
+  }
+  if (failures.length > 0) {
+    throw new Error(`The build stopped: fix these looks first.\n${failures.join('\n')}`)
+  }
+  return { checked, warnings }
+}
+
+function indexEntry({ ref, look, files, check }) {
+  return {
+    ref,
+    name: look.name,
+    version: look.version,
+    description: look.description,
+    author: look.author,
+    license: look.license,
+    tags: look.tags,
+    modes: modesOf(look),
+    hasScene: Object.keys(look.scenes).length > 0,
+    swatches: swatchesFor(look, check.colors),
+    files: Object.fromEntries(Object.entries(files).map(([path, text]) => [path, sha256(text)])),
+  }
+}
+
+// root: the repo root (holds looks/). out: the output folder, emptied first, so a rebuild keeps
+// only the current version of each look. now: the time written as `generated`.
+// Returns the index, the checker warnings, and per ref what was read and checked.
+export async function buildIndex({ root, out, now }) {
+  const rootPath = resolve(root)
+  const outPath = resolve(out)
+
+  if (inside(outPath, rootPath) || inside(join(rootPath, 'looks'), outPath)) {
+    throw new Error(`The output folder ${out} must not hold the repo or sit inside looks/`)
+  }
+
+  const { checked, warnings } = checkAll(rootPath)
+  const index = { format: 1, generated: isoSeconds(now), looks: checked.map(indexEntry) }
+
+  rmSync(outPath, { recursive: true, force: true })
+  for (const { ref, look, files } of checked) {
+    const base = join(outPath, 'looks', ref)
+    for (const [path, text] of Object.entries(files)) {
+      writeFile(join(base, look.version, path), text)
+    }
+    writeZip(join(base, `${look.version}.zip`), look.id, files)
+  }
+  writeFile(join(outPath, 'index.json'), `${JSON.stringify(index, null, 2)}\n`)
+
+  const looks = Object.fromEntries(checked.map(({ ref, ...rest }) => [ref, rest]))
+  return { index, warnings, looks }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const { index, warnings } = await buildIndex({ root: '.', out: '_site', now: new Date() })
+    for (const warning of warnings) {
+      console.log(`warning ${warning}`)
+    }
+    console.log(`built ${index.looks.length} looks into _site`)
+  } catch (error) {
+    console.error(error.message)
+    process.exit(1)
+  }
+}
