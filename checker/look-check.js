@@ -72,6 +72,10 @@ function checkInto(result, look, readScene, options) {
   }
 
   checkStructure(look, errors)
+
+  const sceneTexts = readScenes(look.scenes, readScene, result)
+  checkSceneReferences(look, errors)
+  checkSize(look, sceneTexts, errors)
 }
 
 function checkStructure(look, errors) {
@@ -172,5 +176,111 @@ function checkSceneEntries(scenes, errors) {
         errors.push(`${path}.${key}: must be a non-empty string; got ${shown(entry[key])}`)
       }
     }
+    if (typeof entry.file === 'string' && entry.file !== '' && !SCENE_FILE.test(entry.file)) {
+      errors.push(`${path}.file: must match ${SCENE_FILE.source}; got ${shown(entry.file)}`)
+    }
+  }
+}
+
+// A scene's file sits in the look's own scenes/ folder, so a path never leaves the look.
+const SCENE_FILE = /^scenes\/[a-z0-9-]{1,32}\.svg$/
+
+// Scene entries whose name and file passed the structure checks, so their file is safe to read.
+function readableScenes(scenes) {
+  if (!isRecord(scenes)) {
+    return []
+  }
+  return Object.entries(scenes).filter(
+    ([name, entry]) => PATTERNS.scene.test(name) && isRecord(entry) && typeof entry.file === 'string' && SCENE_FILE.test(entry.file),
+  )
+}
+
+// Reads and checks each scene; returns the texts read, for the size check.
+function readScenes(scenes, readScene, result) {
+  const texts = []
+  const entries = readableScenes(scenes)
+
+  if (entries.length > 0 && typeof readScene !== 'function') {
+    result.errors.push('checker: readScene must be a function that returns a scene file as text')
+    return texts
+  }
+  for (const [name, { file }] of entries) {
+    let text
+
+    try {
+      text = readScene(file)
+    } catch (error) {
+      result.errors.push(`scenes.${name}.file: could not read ${file}: ${error?.message ?? String(error)}`)
+      continue
+    }
+    if (text === undefined) {
+      result.errors.push(`scenes.${name}.file: missing ${file}`)
+      continue
+    }
+    if (typeof text !== 'string') {
+      result.errors.push(`scenes.${name}.file: ${file} must be read as text`)
+      continue
+    }
+    texts.push(text)
+    checkSceneText(text, `scenes.${name}`, result)
+  }
+  return texts
+}
+
+// What the engine refuses in a scene's SVG. It reads comment words too, so a word such as
+// `href` inside a comment is refused like an attribute.
+const SCENE_RULES = [
+  [/<image/i, 'holds <image; a scene is pure vector, with no embedded pictures'],
+  [/data:/i, 'holds data:; a scene takes no data: URIs'],
+  [/\sdata-[^\s=>]*\s*=/i, 'holds a data- attribute, which the engine refuses'],
+  [/<script/i, 'holds <script; a scene runs no code'],
+  [/<foreignObject/i, 'holds <foreignObject, which the engine refuses'],
+  [/<!\[CDATA\[/i, 'holds a CDATA section, which the engine refuses'],
+  [/href/i, 'holds the word href (in an attribute, text or comment), which the engine refuses'],
+  [/url\(\s*(?!['"]?\s*#)/i, 'holds an external url( reference; only url(#id) is allowed'],
+]
+
+const ANIMATION = /<animate|<set[\s/>]|@keyframes/i
+
+function checkSceneText(text, path, { errors, warnings }) {
+  if (text.length > LIMITS.scene) {
+    errors.push(`${path}: ${text.length} characters, over the scene limit of ${LIMITS.scene}`)
+  }
+  if (text.startsWith('﻿')) {
+    errors.push(`${path}: starts with a byte-order mark; save the file as UTF-8 without one`)
+  }
+  for (const [pattern, message] of SCENE_RULES) {
+    if (pattern.test(text)) {
+      errors.push(`${path}: ${message}`)
+    }
+  }
+  if (ANIMATION.test(text) && !/viewBox/.test(text)) {
+    warnings.push(`${path}: animated but has no viewBox anywhere, so it may not scale to the window`)
+  }
+}
+
+// Every backdrop that names a scene must name one in `scenes`.
+function checkSceneReferences(look, errors) {
+  const names = isRecord(look.scenes) ? new Set(Object.keys(look.scenes)) : new Set()
+  const check = (backdrop, path) => {
+    if (isRecord(backdrop) && Object.hasOwn(backdrop, 'scene') && !(typeof backdrop.scene === 'string' && names.has(backdrop.scene))) {
+      errors.push(`${path}.scene: no scene named ${shown(backdrop.scene)} in scenes`)
+    }
+  }
+
+  check(look.backdrop, 'backdrop')
+  if (Array.isArray(look.variants)) {
+    look.variants.forEach((variant, i) => check(isRecord(variant) ? variant.backdrop : undefined, `variants[${i}].backdrop`))
+  }
+}
+
+// The whole look, measured the same way everywhere: UTF-8 bytes of JSON.stringify(look) plus
+// each scene's text.
+function checkSize(look, sceneTexts, errors) {
+  const encoder = new TextEncoder()
+  const bytes = sceneTexts.reduce((sum, text) => sum + encoder.encode(text).length, encoder.encode(JSON.stringify(look)).length)
+
+  if (bytes > LIMITS.look) {
+    errors.push(`look: ${bytes} bytes in all, over the 1 MiB limit (${LIMITS.look} bytes)`)
   }
 }
