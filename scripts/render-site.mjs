@@ -1,0 +1,250 @@
+// Renders the static gallery into the output folder: index.html, look/<author>/<id>/index.html,
+// each look's screenshots, and assets/. Every look text is escaped; nothing from a look reaches
+// the page as markup. Scenes are shown through <img>, never inlined: a scene's <style> is global
+// once inlined, and its prefers-color-scheme rules would follow the page instead of each mock.
+
+import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+
+import { ROLES } from './swatches.mjs'
+
+const SITE = new URL('../site/', import.meta.url)
+const REPO_URL = 'https://github.com/raurfang/claude-looks'
+const MODE_LABEL = { light: 'Light', dark: 'Dark' }
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+
+// The tokens the mock reads, as CSS custom properties on each mock.
+const MOCK_TOKENS = [
+  'page-bg', 'surface-0', 'surface-1', 'surface-2', 'text-primary', 'text-secondary', 'text-muted',
+  'border', 'border-strong', 'bg-user-message', 'fill-accent', 'on-accent',
+  'text-git-added', 'text-git-removed', 'bg-git-added', 'bg-git-removed',
+  ...ROLES.flatMap(role => [`text-${role}`, `bg-${role}`, `border-${role}`]),
+]
+
+const HEX = /^#[0-9a-f]{3,8}$/i
+// A token value safe inside a style attribute: colors, color-mix() and rgba(), nothing that could
+// end the declaration.
+const CSS_VALUE = /^[#a-z0-9(),.%\s-]+$/i
+
+// Every attribute the renderer writes is double-quoted, so a single quote needs no escape.
+export const escapeHtml = value => String(value).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char])
+
+// {{name}} is replaced escaped, {{{name}}} as markup the renderer built. One pass, so a value
+// that holds braces is never expanded again.
+function fill(template, values) {
+  return template.replace(/\{\{\{(\w+)\}\}\}|\{\{(\w+)\}\}/g, (_, raw, text) => {
+    const key = raw ?? text
+    if (!Object.hasOwn(values, key)) {
+      throw new Error(`template placeholder ${key} has no value`)
+    }
+    return raw ? values[key] : escapeHtml(values[key])
+  })
+}
+
+const template = name => readFileSync(new URL(name, SITE), 'utf8')
+
+function swatchStrip(swatches) {
+  const rows = Object.entries(swatches).map(([mode, colors]) => {
+    const [surface, ...rest] = colors.filter(color => HEX.test(color))
+    if (!surface) {
+      return ''
+    }
+    const dots = rest.map(color => `<span class="dot" style="background: ${color}" title="${color}"></span>`).join('')
+    return `<span class="swatch-row" style="background: ${surface}" title="${MODE_LABEL[mode]} ${surface}"><span class="visually-hidden">${MODE_LABEL[mode]} colors</span>${dots}</span>`
+  })
+  return `<div class="swatches">${rows.join('')}</div>`
+}
+
+const tagList = tags => (tags.length ? `<ul class="tags">${tags.map(tag => `<li>${escapeHtml(tag)}</li>`).join('')}</ul>` : '')
+
+// The scene the mock shows: the look's own backdrop scene, else the first variant's, else none.
+function backdropScene(look) {
+  const scene = [look.backdrop, ...look.variants.map(variant => variant.backdrop)].find(backdrop => backdrop?.scene)?.scene
+  return scene && look.scenes[scene] ? scene : undefined
+}
+
+const sceneSrc = (prefix, ref, look, scene) => `${prefix}looks/${ref}/${look.version}/${look.scenes[scene].file}`
+
+// A thumbnail shows a scene in the look's dark mode when it has one, on that mode's surface.
+function thumbStyle(entry) {
+  const mode = entry.modes.includes('dark') ? 'dark' : 'light'
+  const surface = entry.swatches[mode]?.[0] ?? 'transparent'
+  return `background: ${surface}; color-scheme: ${mode}`
+}
+
+function card(entry, look) {
+  const scene = backdropScene(look)
+  const thumb = scene
+    ? `<div class="thumb" style="${thumbStyle(entry)}"><img src="${escapeHtml(sceneSrc('', entry.ref, look, scene))}" alt="" loading="lazy"></div>`
+    : `<div class="thumb thumb-still" style="${thumbStyle(entry)}"></div>`
+
+  return `<li class="card" data-tags="${escapeHtml(entry.tags.join(' '))}" data-modes="${entry.modes.join(' ')}" data-has-scene="${entry.hasScene}" data-ref="${escapeHtml(entry.ref)}">
+  <a class="card-link" href="look/${escapeHtml(entry.ref)}/">
+    ${thumb}
+    <h2 class="card-name">${escapeHtml(entry.name)}</h2>
+  </a>
+  <p class="card-by">by ${escapeHtml(entry.author)}</p>
+  <p class="card-desc">${escapeHtml(entry.description)}</p>
+  ${swatchStrip(entry.swatches)}
+  ${tagList(entry.tags)}
+</li>`
+}
+
+function filters(index) {
+  const tags = [...new Set(index.looks.flatMap(look => look.tags))].sort()
+  const chips = tags.map(tag => `<button type="button" class="chip" aria-pressed="false" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join('')
+  return `<div class="filters" hidden>
+  ${tags.length ? `<fieldset class="filter-group"><legend>Tags</legend><div class="chips">${chips}</div></fieldset>` : ''}
+  <fieldset class="filter-group"><legend>Mode</legend><div class="chips">
+    <label class="chip"><input type="radio" name="mode" value="" checked> Any</label>
+    <label class="chip"><input type="radio" name="mode" value="light"> Light</label>
+    <label class="chip"><input type="radio" name="mode" value="dark"> Dark</label>
+  </div></fieldset>
+  <fieldset class="filter-group"><legend>Backdrop</legend><div class="chips">
+    <label class="chip"><input type="checkbox" name="scene"> Has a scene</label>
+  </div></fieldset>
+  <p class="filter-count" aria-live="polite"></p>
+</div>`
+}
+
+function styleTokens(tokens) {
+  return MOCK_TOKENS.filter(name => typeof tokens[name] === 'string' && CSS_VALUE.test(tokens[name]))
+    .map(name => `--${name}: ${tokens[name]}`)
+    .join('; ')
+}
+
+const arrow = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+function mock(mode, tokens, look, ref) {
+  const scene = backdropScene(look)
+  const ground = look.backdrop?.color
+  const style = [`color-scheme: ${mode}`, styleTokens(tokens), typeof ground === 'string' && HEX.test(ground) ? `--ground: ${ground}` : '']
+    .filter(Boolean)
+    .join('; ')
+  const sceneImg = scene
+    ? `<img class="scene" src="${escapeHtml(sceneSrc('../../../', ref, look, scene))}" alt="${escapeHtml(look.scenes[scene].alt)}">`
+    : ''
+  const pills = ROLES.map(role => `<span class="pill pill-${role}">${role}</span>`).join('')
+
+  return `<figure class="mock-frame">
+  <figcaption>${MODE_LABEL[mode]}</figcaption>
+  <section class="mock" data-mode="${mode}" aria-label="${MODE_LABEL[mode]} mode preview" style="${style}">
+    ${sceneImg}
+    <div class="mock-body">
+      <div class="user"><p>The holiday filter drops ranges like <code>12-24..01-02</code>. Can you fix it?</p></div>
+      <div class="prose"><p>The range check compares start and end as plain strings, so a range that wraps the year end never matches. I'll split a wrapped range in two and add a test.</p></div>
+      <div class="tool"><span class="tool-dot tool-ok"></span><span class="tool-name">Read</span><span class="tool-arg">src/dates.js</span><span class="tool-meta">58 lines</span></div>
+      <div class="diff">
+        <div class="diff-head"><span class="tool-arg">src/dates.js</span><span class="diff-add">+2</span><span class="diff-del">-1</span></div>
+<pre><span class="row"><span class="ln">17</span><span class="sign"> </span>  const [a, b] = range.split('..')</span><span class="row del"><span class="ln">18</span><span class="sign">-</span>  return day &gt;= a &amp;&amp; day &lt;= b</span><span class="row add"><span class="ln">18</span><span class="sign">+</span>  if (a &lt;= b) return day &gt;= a &amp;&amp; day &lt;= b</span><span class="row add"><span class="ln">19</span><span class="sign">+</span>  return day &gt;= a || day &lt;= b</span></pre>
+      </div>
+      <div class="tool"><span class="tool-dot tool-ok"></span><span class="tool-name">Bash</span><span class="tool-arg">npm test</span><span class="tool-meta tool-pass">24 passed</span></div>
+      <div class="prose"><p>Fixed. A wrapped range now matches on both sides of the new year, and this test covers it:</p></div>
+<pre class="code"><code><span class="tk-f">test</span>(<span class="tk-s">'a range can wrap the year end'</span>, () =&gt; {
+  assert.<span class="tk-f">ok</span>(<span class="tk-f">inRange</span>(<span class="tk-s">'12-31'</span>, <span class="tk-s">'12-24..01-02'</span>))
+  assert.<span class="tk-f">ok</span>(<span class="tk-f">inRange</span>(<span class="tk-s">'01-01'</span>, <span class="tk-s">'12-24..01-02'</span>))
+})</code></pre>
+      <div class="pills" aria-label="Role colors">${pills}</div>
+    </div>
+    <div class="composer"><span class="composer-text">Reply to Claude</span><span class="send">${arrow}</span></div>
+  </section>
+</figure>`
+}
+
+function describeWhen(when) {
+  const parts = []
+  if (when.months) parts.push(when.months.map(month => MONTHS[month - 1]).join(', '))
+  if (when.weekdays) parts.push(when.weekdays.map(day => WEEKDAYS[day - 1]).join(', '))
+  if (when.hours) parts.push(`hours ${when.hours.join(', ')}`)
+  if (when.dates) parts.push(when.dates.join(', '))
+  return parts.join('; ')
+}
+
+function sceneList(entry, look) {
+  const ref = entry.ref
+  const names = Object.keys(look.scenes)
+  if (names.length < 2) {
+    return ''
+  }
+  const figures = names.map(name => {
+    const uses = []
+    if (look.backdrop?.scene === name) uses.push('default')
+    for (const variant of look.variants) {
+      if (variant.backdrop?.scene === name) uses.push(describeWhen(variant.when))
+    }
+    const when = uses.length ? ` <span class="scene-when">${escapeHtml(uses.join('; '))}</span>` : ''
+    return `<figure class="scene-item">
+  <div class="thumb" style="${thumbStyle(entry)}"><img src="${escapeHtml(sceneSrc('../../../', ref, look, name))}" alt="" loading="lazy"></div>
+  <figcaption><strong>${escapeHtml(name)}</strong>${when}<span class="scene-alt">${escapeHtml(look.scenes[name].alt)}</span></figcaption>
+</figure>`
+  })
+  return `<section class="scenes" aria-labelledby="scenes-title"><h2 id="scenes-title">Scenes</h2><div class="scene-grid">${figures.join('')}</div></section>`
+}
+
+function screenshotBlock(look, names) {
+  if (names.length === 0) {
+    return ''
+  }
+  const images = names.map(name => `<img src="${escapeHtml(name)}" alt="${escapeHtml(`Screenshot of ${look.name}: ${name}`)}" loading="lazy">`).join('')
+  return `<section class="screenshots" aria-label="Screenshots">${images}</section>`
+}
+
+function contrastLine(count) {
+  if (count === 0) {
+    return 'No contrast lines under the bar'
+  }
+  return `${count} ${count === 1 ? 'pair' : 'pairs'} a few hundredths under the bar, none blocks painting`
+}
+
+function lookPage(entry, { look, colors, contrastCount }, screenshots) {
+  const ref = entry.ref
+  const mocks = entry.modes.map(mode => mock(mode, colors[mode] ?? {}, look, ref)).join('\n')
+  const anchorsNote = colors.mode === 'anchors' ? " Colors shown from the look's anchors and roles only." : ''
+
+  return fill(template('look.template.html'), {
+    name: entry.name,
+    author: entry.author,
+    description: entry.description,
+    version: entry.version,
+    license: entry.license,
+    modes: entry.modes.map(mode => MODE_LABEL[mode]).join(' and '),
+    install: `/look install ${ref}`,
+    zip: `../../../looks/${ref}/${entry.version}.zip`,
+    source: `${REPO_URL}/tree/main/looks/${ref}`,
+    contrast: contrastLine(contrastCount),
+    note: `This is an approximation of the app, not a screenshot.${anchorsNote}`,
+    tags: tagList(entry.tags),
+    screenshots: screenshotBlock(look, screenshots),
+    mocks,
+    scenes: sceneList(entry, look),
+  })
+}
+
+// out: the output folder. index: the built index.json. looks: ref -> { look, scenes, colors,
+// contrastCount, screenshots } where colors is resolveColors' result and screenshots the source
+// paths of the look's screenshots/*.png.
+export async function renderSite({ out, index, looks }) {
+  cpSync(new URL('assets/', SITE), join(out, 'assets'), { recursive: true })
+
+  const cards = index.looks.map(entry => card(entry, looks[entry.ref].look)).join('\n')
+  const generated = index.generated.replace('T', ' ').replace(/:\d\dZ$/, ' UTC')
+  writeFileSync(join(out, 'index.html'), fill(template('index.template.html'), {
+    count: `${index.looks.length} ${index.looks.length === 1 ? 'look' : 'looks'}`,
+    generated,
+    repo: REPO_URL,
+    filters: filters(index),
+    cards,
+  }))
+
+  for (const entry of index.looks) {
+    const data = looks[entry.ref]
+    const folder = join(out, 'look', entry.ref)
+    mkdirSync(folder, { recursive: true })
+    const names = data.screenshots.map(path => basename(path))
+    for (const path of data.screenshots) {
+      copyFileSync(path, join(folder, basename(path)))
+    }
+    writeFileSync(join(folder, 'index.html'), lookPage(entry, data, names))
+  }
+}

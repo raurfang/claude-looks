@@ -1,19 +1,25 @@
 // Builds the library site into an output folder (default _site/): index.json, every look's files
-// under looks/<author>/<id>/<version>/, and a zip per look at looks/<author>/<id>/<version>.zip.
+// under looks/<author>/<id>/<version>/, a zip per look at looks/<author>/<id>/<version>.zip, and
+// the gallery pages (render-site.mjs).
 // Every look is checked first; one checker error fails the whole build and nothing is written.
 //
 //   node scripts/build-index.mjs
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { checkLook } from '../checker/look-check.js'
 import { checkFolderPath, readLookFolder } from '../checker/read-folder.mjs'
+import { renderSite } from './render-site.mjs'
+import { resolveColors } from './resolve-colors.mjs'
 import { modesOf, swatchesFor } from './swatches.mjs'
+
+// screenshots/<name>.png: gallery only, never in the zip or the index.
+const SCREENSHOT = /^[a-z0-9-]{1,32}\.png$/
 
 const sha256 = text => createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex')
 
@@ -110,6 +116,32 @@ function checkAll(root) {
   return { checked, warnings }
 }
 
+// The look's screenshots as source paths, sorted. Anything else in screenshots/ (another name, a
+// symlink, a folder) is skipped with a warning, never copied.
+function screenshotsOf(ref, folder, warnings) {
+  const dir = join(folder, 'screenshots')
+  let entries
+
+  try {
+    if (!lstatSync(dir).isDirectory()) {
+      warnings.push(`${ref}: screenshots is not a folder; skipped`)
+      return []
+    }
+    entries = readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  const paths = []
+  for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    if (entry.isFile() && SCREENSHOT.test(entry.name)) {
+      paths.push(join(dir, entry.name))
+    } else if (entry.name !== '.DS_Store') {
+      warnings.push(`${ref}: screenshots/${entry.name} skipped; a screenshot is a plain file named <name>.png`)
+    }
+  }
+  return paths
+}
+
 function indexEntry({ ref, look, files, check }) {
   return {
     ref,
@@ -128,7 +160,7 @@ function indexEntry({ ref, look, files, check }) {
 
 // root: the repo root (holds looks/). out: the output folder, emptied first, so a rebuild keeps
 // only the current version of each look. now: the time written as `generated`.
-// Returns the index, the checker warnings, and per ref what was read and checked.
+// Returns the index, the warnings, and per ref what the gallery was rendered from.
 export async function buildIndex({ root, out, now }) {
   const rootPath = resolve(root)
   const outPath = resolve(out)
@@ -150,7 +182,18 @@ export async function buildIndex({ root, out, now }) {
   }
   writeFile(join(outPath, 'index.json'), `${JSON.stringify(index, null, 2)}\n`)
 
-  const looks = Object.fromEntries(checked.map(({ ref, ...rest }) => [ref, rest]))
+  const looks = {}
+  for (const { ref, folder, look, files, check } of checked) {
+    const scenes = Object.fromEntries(Object.entries(files).filter(([path]) => path !== 'look.json'))
+    looks[ref] = {
+      look,
+      scenes,
+      colors: await resolveColors(look.palette, look.name),
+      contrastCount: check.contrastCount,
+      screenshots: screenshotsOf(ref, folder, warnings),
+    }
+  }
+  await renderSite({ out: outPath, index, looks })
   return { index, warnings, looks }
 }
 

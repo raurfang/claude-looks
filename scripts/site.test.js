@@ -1,0 +1,165 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+import { buildIndex } from './build-index.mjs'
+import { renderSite } from './render-site.mjs'
+import { anchorColors } from './resolve-colors.mjs'
+import { validLook, validScene } from '../checker/fixtures.js'
+
+const repo = fileURLToPath(new URL('..', import.meta.url))
+const now = new Date('2026-11-21T10:00:00Z')
+
+function tempDir(t, prefix) {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+function fixtureRoot(t, looks) {
+  const root = tempDir(t, 'site-root-')
+  for (const { look, files = { 'scenes/main.svg': validScene() } } of looks) {
+    const folder = join(root, 'looks', look.author, look.id)
+    mkdirSync(join(folder, 'scenes'), { recursive: true })
+    writeFileSync(join(folder, 'look.json'), JSON.stringify(look, null, 2))
+    for (const [file, content] of Object.entries(files)) {
+      mkdirSync(join(folder, file, '..'), { recursive: true })
+      writeFileSync(join(folder, file), content)
+    }
+  }
+  return root
+}
+
+const read = (out, path) => readFileSync(join(out, path), 'utf8')
+const count = (text, needle) => text.split(needle).length - 1
+
+// Builds the real repo once for the tests that only read it.
+let built
+async function realSite(t) {
+  if (!built) {
+    const out = mkdtempSync(join(tmpdir(), 'site-out-'))
+    process.on('exit', () => rmSync(out, { recursive: true, force: true }))
+    built = buildIndex({ root: repo, out, now }).then(() => out)
+  }
+  return built
+}
+
+test('the index page holds every card in the HTML, with filter data', async t => {
+  const out = await realSite(t)
+  const html = read(out, 'index.html')
+
+  assert.equal(count(html, '<li class="card"'), 4)
+  assert.match(html, /href="look\/raurfang\/night-drive\/"/)
+  assert.match(html, />Night Drive</)
+  assert.match(html, /raurfang/)
+  assert.match(html, /data-tags="synthwave pixel animated"/)
+  assert.match(html, /data-modes="light dark"/)
+  assert.match(html, /data-has-scene="true"/)
+  assert.match(html, /#ff4fa3/, 'the swatch strip shows the accent')
+  assert.match(html, /<div class="filters"[^>]*\bhidden\b/, 'filters stay hidden until the script runs')
+  assert.match(html, /src="assets\/gallery\.js"/)
+  assert.ok(existsSync(join(out, 'assets', 'gallery.css')))
+  assert.ok(existsSync(join(out, 'assets', 'gallery.js')))
+})
+
+test('a look page has install, zip, source, contrast and the approximation note', async t => {
+  const out = await realSite(t)
+  const html = read(out, 'look/raurfang/night-drive/index.html')
+
+  assert.match(html, /<button[^>]*data-copy="\/look install raurfang\/night-drive"/)
+  assert.match(html, /href="\.\.\/\.\.\/\.\.\/looks\/raurfang\/night-drive\/1\.0\.0\.zip"/)
+  assert.match(html, /href="https:\/\/github\.com\/raurfang\/claude-looks\/tree\/main\/looks\/raurfang\/night-drive"/)
+  assert.match(html, /18 pairs a few hundredths under the bar, none blocks painting/)
+  assert.match(html, /This is an approximation of the app, not a screenshot\./)
+  assert.doesNotMatch(html, /anchors and roles only/)
+  assert.match(html, /href="\.\.\/\.\.\/\.\.\/assets\/gallery\.css"/)
+})
+
+test('the mock shows every part once per mode, with the scene behind it', async t => {
+  const out = await realSite(t)
+  const html = read(out, 'look/raurfang/night-drive/index.html')
+
+  assert.equal(count(html, '<section class="mock"'), 2)
+  assert.match(html, /<section class="mock" data-mode="light"/)
+  assert.match(html, /<section class="mock" data-mode="dark"/)
+  for (const part of ['class="prose"', 'class="code"', 'class="diff"', 'class="tool"']) {
+    assert.ok(count(html, part) >= 2, `${part} in both mocks`)
+  }
+  for (const role of ['accent', 'danger', 'success', 'warning', 'pro']) {
+    assert.equal(count(html, `class="pill pill-${role}"`), 2, role)
+  }
+  assert.equal(count(html, '<img class="scene" src="../../../looks/raurfang/night-drive/1.0.0/scenes/drive.svg"'), 2)
+  assert.match(html, /--surface-0: #f0e4ef/)
+  assert.match(html, /--surface-0: #140d2b/)
+})
+
+test('a dark-only look has one mock and a no-scene look has no thumbnail or scene', async t => {
+  const dark = { ...validLook(), id: 'dark-only' }
+  const still = { ...validLook(), id: 'still', scenes: {}, backdrop: { color: '#000000' } }
+  const root = fixtureRoot(t, [{ look: dark }, { look: still, files: {} }])
+  const out = tempDir(t, 'site-out-')
+  await buildIndex({ root, out, now })
+
+  const darkPage = read(out, 'look/tester/dark-only/index.html')
+  assert.equal(count(darkPage, '<section class="mock"'), 1)
+  assert.match(darkPage, /data-mode="dark"/)
+  assert.doesNotMatch(darkPage, /data-mode="light"/)
+
+  const stillPage = read(out, 'look/tester/still/index.html')
+  assert.doesNotMatch(stillPage, /class="scene"/)
+  const index = read(out, 'index.html')
+  const stillCard = index.slice(index.indexOf('data-ref="tester/still"'))
+  assert.match(index, /<li class="card"[^>]*data-has-scene="false"[^>]*data-ref="tester\/still"/)
+  assert.doesNotMatch(stillCard.slice(0, stillCard.indexOf('</li>')), /<img/)
+})
+
+test('screenshots are copied and shown above the mock', async t => {
+  const shots = { ...validLook(), id: 'shots' }
+  const plain = { ...validLook(), id: 'plain' }
+  const root = fixtureRoot(t, [
+    { look: shots, files: { 'scenes/main.svg': validScene(), 'screenshots/one.png': 'png bytes' } },
+    { look: plain },
+  ])
+  const out = tempDir(t, 'site-out-')
+  await buildIndex({ root, out, now })
+
+  assert.equal(read(out, 'look/tester/shots/one.png'), 'png bytes')
+  const html = read(out, 'look/tester/shots/index.html')
+  assert.match(html, /<img[^>]*src="one\.png"/)
+  assert.ok(html.indexOf('class="screenshots"') < html.indexOf('<section class="mock"'))
+  assert.doesNotMatch(read(out, 'look/tester/plain/index.html'), /class="screenshots"/)
+})
+
+test('a name and description with < and & are escaped on both pages', async t => {
+  const look = { ...validLook(), id: 'risky', name: 'A <b>&</b> B', description: 'Fish & <i>chips</i>' }
+  const root = fixtureRoot(t, [{ look }])
+  const out = tempDir(t, 'site-out-')
+  await buildIndex({ root, out, now })
+
+  for (const page of ['index.html', 'look/tester/risky/index.html']) {
+    const html = read(out, page)
+    assert.match(html, /A &lt;b&gt;&amp;&lt;\/b&gt; B/, page)
+    assert.match(html, /Fish &amp; &lt;i&gt;chips&lt;\/i&gt;/, page)
+    assert.doesNotMatch(html, /<b>&<\/b>/, page)
+    assert.doesNotMatch(html, /<i>chips/, page)
+  }
+})
+
+test('colors from anchors only say so on the page', async t => {
+  const out = tempDir(t, 'site-out-')
+  const look = validLook()
+  const ref = 'tester/test-look'
+  const index = {
+    format: 1,
+    generated: '2026-11-21T10:00:00Z',
+    looks: [{ ref, name: look.name, version: look.version, description: look.description, author: look.author, license: look.license, tags: look.tags, modes: ['dark'], hasScene: true, swatches: { dark: ['#121829'] }, files: {} }],
+  }
+  await renderSite({ out, index, looks: { [ref]: { look, scenes: {}, colors: anchorColors(look.palette), contrastCount: 0, screenshots: [] } } })
+  const html = read(out, 'look/tester/test-look/index.html')
+
+  assert.match(html, /Colors shown from the look's anchors and roles only\./)
+  assert.match(html, /No contrast lines under the bar/)
+})

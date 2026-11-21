@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{name}} by {{author}} - Looks for Claude Code</title>
+<meta name="description" content="{{description}}">
+<link rel="stylesheet" href="../../../assets/gallery.css">
+</head>
+<body>
+<nav class="wrap crumbs"><a href="../../../">All looks</a></nav>
+<header class="look-head wrap">
+  <h1>{{name}}</h1>
+  <p class="byline">by {{author}}</p>
+  <p class="lede">{{description}}</p>
+  {{{tags}}}
+</header>
+<main class="wrap">
+  <section class="install" aria-label="Install">
+    <div class="install-line">
+      <code class="install-command">{{install}}</code>
+      <button type="button" class="copy" data-copy="{{install}}" hidden>Copy</button>
+    </div>
+    <p class="install-help">Paste the command into Claude with the looks mod installed. Or <a href="{{zip}}" download>download the zip</a> for a manual install, or <a href="{{source}}">read the look's files on GitHub</a>.</p>
+    <p class="copy-status visually-hidden" aria-live="polite"></p>
+  </section>
+  <dl class="facts">
+    <div><dt>Version</dt><dd>{{version}}</dd></div>
+    <div><dt>License</dt><dd>{{license}}</dd></div>
+    <div><dt>Modes</dt><dd>{{modes}}</dd></div>
+    <div><dt>Contrast</dt><dd>{{contrast}}</dd></div>
+  </dl>
+  {{{screenshots}}}
+  <section class="preview" aria-labelledby="preview-title">
+    <h2 id="preview-title">Preview</h2>
+    <p class="note">{{note}}</p>
+    <div class="mocks">
+{{{mocks}}}
+    </div>
+  </section>
+  {{{scenes}}}
+</main>
+<footer class="site-foot wrap">
+  <p><a href="../../../">All looks</a></p>
+</footer>
+<script src="../../../assets/gallery.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Looks for Claude Code</title>
+<meta name="description" content="Themes for the looks mod in Claude Code: a palette for light and dark, and often a scene drawn behind the conversation.">
+<link rel="stylesheet" href="assets/gallery.css">
+</head>
+<body>
+<header class="site-head wrap">
+  <h1>Looks for Claude Code</h1>
+  <p class="lede">Themes for the looks mod: a palette for light and dark, and often a scene drawn behind the conversation. A look is data only, so installing one never runs code from it.</p>
+  <p class="hint">Open a look, copy its command, and paste it into Claude: <code>/look install &lt;author&gt;/&lt;id&gt;</code></p>
+</header>
+<main class="wrap">
+  {{{filters}}}
+  <ul class="grid" aria-label="{{count}}">
+{{{cards}}}
+  </ul>
+  <p class="empty" hidden>No look matches these filters. <button type="button" class="link-button" data-reset>Clear filters</button></p>
+</main>
+<footer class="site-foot wrap">
+  <p>Every look here passed the format checker and a review before merge. <a href="{{repo}}#contribute-a-look">Add your own look</a> with a pull request.</p>
+  <p class="muted">Index built {{generated}}. <a href="index.json">index.json</a></p>
+</footer>
+<script src="assets/gallery.js" defer></script>
+</body>
+</html>
