@@ -3,7 +3,7 @@
 // and a default TextDecoder would drop a leading byte-order mark.
 
 import { readFileSync, lstatSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 
 import { SCENE_FILE } from './look-check.js'
 
@@ -50,6 +50,13 @@ function readText(path, name) {
 export function readLookFolder(folder) {
   const files = {}
   const errors = []
+
+  // The look folder and its author folder must be real folders, or every file inside looks plain.
+  for (const [which, path] of [['look', resolve(folder)], ['author', dirname(resolve(folder))]]) {
+    if (isSymlink(path)) {
+      return { look: undefined, files, errors: [`path: the ${which} folder is a symlink; a look holds plain files only`] }
+    }
+  }
   const json = readText(join(folder, 'look.json'), 'look.json')
 
   if (json.error) {

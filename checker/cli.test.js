@@ -195,3 +195,28 @@ test('readLookFolder keeps a byte-order mark, so the text re-encodes to the byte
   const folder = lookFolder(t, 'tester', 'test-look', lookAs('tester', 'test-look'), { 'scenes/main.svg': scene })
   assert.equal(readLookFolder(folder).files['scenes/main.svg'], scene)
 })
+
+test('a symlinked look folder fails', t => {
+  const real = lookFolder(t, 'tester', 'real-look', lookAs('tester', 'test-look'))
+  const link = join(real, '..', 'test-look')
+  symlinkSync(real, link)
+  assert.deepEqual(readLookFolder(link).errors, ['path: the look folder is a symlink; a look holds plain files only'])
+  const { status, stdout } = run(link)
+  assert.equal(status, 1, stdout)
+  assert.match(stdout, /look folder is a symlink/)
+})
+
+test('a look inside a symlinked author folder fails', t => {
+  const real = lookFolder(t, 'someone', 'test-look', lookAs('tester', 'test-look'))
+  const authorLink = join(real, '..', '..', 'tester')
+  symlinkSync(join(real, '..'), authorLink)
+  const { errors } = readLookFolder(join(authorLink, 'test-look'))
+  assert.deepEqual(errors, ['path: the author folder is a symlink; a look holds plain files only'])
+})
+
+test('a symlinked look folder fails when named with a trailing slash', t => {
+  const real = lookFolder(t, 'tester', 'real-look', lookAs('tester', 'test-look'))
+  const link = join(real, '..', 'test-look')
+  symlinkSync(real, link)
+  assert.deepEqual(readLookFolder(`${link}/`).errors, ['path: the look folder is a symlink; a look holds plain files only'])
+})
