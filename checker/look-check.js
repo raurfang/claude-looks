@@ -250,7 +250,7 @@ const SCENE_RULES = [
   [/<foreignObject/i, 'holds <foreignObject, which the engine refuses'],
   [/<!\[CDATA\[/i, 'holds a CDATA section, which the engine refuses'],
   [/href/i, 'holds the word href (in an attribute, text or comment); this checker refuses every href'],
-  [/url\(\s*(?!['"]?\s*#)/i, 'holds an external url( reference; only url(#id) is allowed'],
+  [/url\((?!\s*['"]?\s*#)/i, 'holds an external url( reference; only url(#id) is allowed'],
   [/base64/i, 'holds the word base64, which the engine refuses'],
   [/<feImage/i, 'holds <feImage, which the engine refuses'],
   [/@font-face/i, 'holds @font-face; a scene takes no fonts'],
@@ -276,8 +276,9 @@ const XML_DECLARATION = /^<\?xml\s[^?]*\?>/
 const ATTRIBUTE = /\s*([^\s=/>"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/y
 
 // A start or empty tag, skipping `>` inside quoted values. End tags, comments and declarations
-// start with `</`, `<!` or `<?` and are not matched.
-const START_TAG = /<(?![!?/])(?:[^>"']|"[^"]*"|'[^']*')*>/g
+// start with `</`, `<!` or `<?` and are not matched. An unquoted `<` ends the attempt, so the
+// pattern never re-scans the rest of the scene from every `<` (a run of `<` took 30 s).
+const START_TAG = /<(?![!?/])(?:[^<>"']|"[^"]*"|'[^']*')*>/g
 
 // Problems in how the SVG is put together: the parts of the engine's list that a plain pattern
 // cannot see (comments, <style> blocks, tags and attributes, character references, the root).
