@@ -33,8 +33,9 @@ jobs:
       - name: Tests
         run: npm test
 
+      # Fails when a look's files changed but its version did not; the live index is the baseline.
       - name: Build the site
-        run: node scripts/build-index.mjs
+        run: node scripts/build-index.mjs --previous https://raurfang.github.io/claude-looks/index.json
 
       - uses: actions/upload-pages-artifact@v5
         with:

@@ -3,7 +3,7 @@
 // the gallery pages (render-site.mjs).
 // Every look is checked first; one checker error fails the whole build and nothing is written.
 //
-//   node scripts/build-index.mjs
+//   node scripts/build-index.mjs [--previous <url of the live index.json>]
 
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -158,10 +158,29 @@ function indexEntry({ ref, look, files, check }) {
   }
 }
 
+// A look whose files changed while its version stayed would be served at the same versioned
+// paths: a CDN can keep the old bytes there (the hash check fails), and installed copies never
+// update, because /look update compares versions. Returns one failure per such look.
+function unbumped(index, previous) {
+  const before = new Map((previous?.looks ?? []).map(entry => [entry.ref, entry]))
+  const failures = []
+
+  for (const entry of index.looks) {
+    const old = before.get(entry.ref)
+    if (old?.version === entry.version && JSON.stringify(sortedFiles(old.files)) !== JSON.stringify(sortedFiles(entry.files))) {
+      failures.push(`FAIL ${entry.ref}\n  version: the files changed but the version is still ${entry.version}; bump it so installed copies update`)
+    }
+  }
+  return failures
+}
+
+const sortedFiles = files => Object.entries(files ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+
 // root: the repo root (holds looks/). out: the output folder, emptied first, so a rebuild keeps
-// only the current version of each look. now: the time written as `generated`.
+// only the current version of each look. now: the time written as `generated`. previous: the
+// live index.json, optional; a look whose files changed under the same version fails the build.
 // Returns the index, the warnings, and per ref what the gallery was rendered from.
-export async function buildIndex({ root, out, now }) {
+export async function buildIndex({ root, out, now, previous }) {
   const rootPath = resolve(root)
   const outPath = resolve(out)
 
@@ -171,6 +190,10 @@ export async function buildIndex({ root, out, now }) {
 
   const { checked, warnings } = checkAll(rootPath)
   const index = { format: 1, generated: isoSeconds(now), looks: checked.map(indexEntry) }
+  const stale = unbumped(index, previous)
+  if (stale.length > 0) {
+    throw new Error(`The build stopped: fix these looks first.\n${stale.join('\n')}`)
+  }
 
   rmSync(outPath, { recursive: true, force: true })
   for (const { ref, look, files } of checked) {
@@ -197,9 +220,27 @@ export async function buildIndex({ root, out, now }) {
   return { index, warnings, looks }
 }
 
+// The live index for the version check, or undefined with a warning when there is none yet (the
+// first deploy) or it cannot be read.
+async function fetchPrevious(url) {
+  try {
+    const response = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' })
+    if (!response.ok) {
+      console.log(`warning no previous index (${response.status} from ${url}); the version check is skipped`)
+      return undefined
+    }
+    return await response.json()
+  } catch (error) {
+    console.log(`warning could not read the previous index at ${url} (${error.message}); the version check is skipped`)
+    return undefined
+  }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const { index, warnings } = await buildIndex({ root: '.', out: '_site', now: new Date() })
+    const at = process.argv.indexOf('--previous')
+    const previous = at > 0 && process.argv[at + 1] ? await fetchPrevious(process.argv[at + 1]) : undefined
+    const { index, warnings } = await buildIndex({ root: '.', out: '_site', now: new Date(), previous })
     for (const warning of warnings) {
       console.log(`warning ${warning}`)
     }

@@ -176,3 +176,33 @@ test('swatchesFor gives surface-0, text-primary and the five roles per mode', ()
   assert.deepEqual(swatches.light, ['#f0e4ef', '#1d1233', '#ff4fa3', '#ff5d3a', '#2fcf98', '#ffb347', '#9b6bff'])
   assert.deepEqual(swatches.dark.slice(0, 2), ['#140d2b', '#f6e9ff'])
 })
+
+test('swatchesFor reads role seeds and per-mode role overrides, always seven per mode', async t => {
+  const look = { ...validLook(), id: 'roles', palette: { only: 'dark', roles: { accent: { seed: '#d9722b' } }, dark: { gray: { anchors: { 'surface-0': '#121829', 'text-primary': '#f1ecdf' } }, roles: { danger: '#3355ff' } } } }
+  const root = fixtureRoot(t, [{ look }])
+  const { index } = await buildIndex({ root, out: tempDir(t, 'looks-out-'), now })
+  const dark = entry(index, 'tester/roles').swatches.dark
+
+  assert.equal(dark.length, 7)
+  assert.equal(dark[2], '#d9722b')
+  assert.equal(dark[3], '#3355ff')
+})
+
+test('a content change that keeps the version fails against the previous index', async t => {
+  const look = { ...validLook(), id: 'kept' }
+  const root = fixtureRoot(t, [{ look }])
+  const out = tempDir(t, 'looks-out-')
+  const { index: previous } = await buildIndex({ root, out, now })
+  const scene = join(root, 'looks', 'tester', 'kept', 'scenes', 'main.svg')
+
+  // Same files, same version: fine.
+  await buildIndex({ root, out, now, previous })
+
+  writeFileSync(scene, validScene().replace('#123456', '#654321'))
+  await assert.rejects(buildIndex({ root, out, now, previous }), /tester\/kept[\s\S]*version: the files changed but the version is still 1\.0\.0/)
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'index.json'), 'utf8')).looks[0].files, previous.looks[0].files, 'a failed build leaves the old site')
+
+  writeFileSync(join(root, 'looks', 'tester', 'kept', 'look.json'), JSON.stringify({ ...look, version: '1.0.1' }))
+  const { index } = await buildIndex({ root, out, now, previous })
+  assert.equal(index.looks[0].version, '1.0.1')
+})

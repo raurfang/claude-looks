@@ -50,7 +50,9 @@ The repo is built locally first. To publish it:
    `git remote add origin git@github.com:raurfang/claude-looks.git && git push -u origin main`
 3. In the repo's Settings, Pages, set Source to "GitHub Actions".
 
-`.github/workflows/pages.yml` then runs on every push to `main`: tests, build, deploy. The site is
+`.github/workflows/pages.yml` then runs on every push to `main`: tests, build, deploy. The build
+compares against the live `index.json` and fails when a look's files changed but its version did
+not, so bump the version in `look.json` with every change to a look. The site is
 served at https://raurfang.github.io/claude-looks/, which the looks mod uses as its default
 library (`index.json` at the site root).
 
