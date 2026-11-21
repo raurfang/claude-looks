@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -132,4 +132,44 @@ test('readLookFolder reports a missing look.json and bad JSON', t => {
   assert.equal(look, undefined)
   assert.equal(errors.length, 1)
   assert.ok(errors[0].startsWith('look.json: not valid JSON'), errors[0])
+})
+
+test('readLookFolder refuses a scene that is a symlink, even to a valid scene', t => {
+  const folder = lookFolder(t, 'tester', 'test-look', lookAs('tester', 'test-look'), {})
+  writeFileSync(join(folder, '../../../outside.svg'), validScene())
+  symlinkSync(join(folder, '../../../outside.svg'), join(folder, 'scenes/main.svg'))
+  const { files, errors } = readLookFolder(folder)
+  assert.deepEqual(errors, ['scenes/main.svg: is a symlink; a look holds plain files only'])
+  assert.equal(files['scenes/main.svg'], undefined)
+  const { status, stdout } = run(folder)
+  assert.equal(status, 1)
+  assert.doesNotMatch(stdout, /missing scenes\/main\.svg/)
+})
+
+test('readLookFolder refuses a look.json that is a symlink', t => {
+  const folder = lookFolder(t, 'tester', 'test-look', lookAs('tester', 'test-look'))
+  rmSync(join(folder, 'look.json'))
+  writeFileSync(join(folder, '../../../outside.json'), JSON.stringify(lookAs('tester', 'test-look')))
+  symlinkSync(join(folder, '../../../outside.json'), join(folder, 'look.json'))
+  const { look, errors } = readLookFolder(folder)
+  assert.equal(look, undefined)
+  assert.deepEqual(errors, ['look.json: is a symlink; a look holds plain files only'])
+})
+
+test('readLookFolder refuses a scene path that is a folder', t => {
+  const folder = lookFolder(t, 'tester', 'test-look', lookAs('tester', 'test-look'), {})
+  mkdirSync(join(folder, 'scenes/main.svg'))
+  assert.deepEqual(readLookFolder(folder).errors, ['scenes/main.svg: is not a plain file'])
+})
+
+test('readLookFolder refuses scenes read through a symlinked scenes folder', t => {
+  const folder = lookFolder(t, 'tester', 'test-look', lookAs('tester', 'test-look'), {})
+  const outside = join(folder, '../../../outside-scenes')
+  mkdirSync(outside)
+  writeFileSync(join(outside, 'main.svg'), validScene())
+  rmSync(join(folder, 'scenes'), { recursive: true })
+  symlinkSync(outside, join(folder, 'scenes'))
+  const { files, errors } = readLookFolder(folder)
+  assert.deepEqual(errors, ['scenes/main.svg: is a symlink; a look holds plain files only'])
+  assert.equal(files['scenes/main.svg'], undefined)
 })

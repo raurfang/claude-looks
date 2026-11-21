@@ -1,17 +1,37 @@
 // Reads one look folder from disk for the CLI and the gallery build. Every file is read as bytes
 // and decoded strictly: a plain 'utf8' read would replace bad bytes with U+FFFD and hide them.
 
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, lstatSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 
 import { SCENE_FILE } from './look-check.js'
 
 const isRecord = value => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-// The text of a file, or { error } when it is missing or not valid UTF-8.
+function isSymlink(path) {
+  try {
+    return lstatSync(path).isSymbolicLink()
+  } catch {
+    return false
+  }
+}
+
+// The text of a file, or { error } when it is missing, not a plain file, or not valid UTF-8.
+// A symlink is refused even when it points at a good file: git stores symlinks, a reviewer can
+// miss one, and the gallery build publishes what this function returns.
 function readText(path, name) {
-  if (!existsSync(path)) {
+  let stat
+
+  try {
+    stat = lstatSync(path)
+  } catch {
     return { error: `${name}: missing` }
+  }
+  if (stat.isSymbolicLink()) {
+    return { error: `${name}: is a symlink; a look holds plain files only` }
+  }
+  if (!stat.isFile()) {
+    return { error: `${name}: is not a plain file` }
   }
   try {
     return { text: new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path)) }
@@ -53,7 +73,10 @@ export function readLookFolder(folder) {
     if (typeof file !== 'string' || !SCENE_FILE.test(file) || Object.hasOwn(files, file)) {
       continue
     }
-    const scene = readText(join(folder, file), file)
+    // scenes/ itself must be a real folder: a file inside a symlinked folder looks plain.
+    const scene = isSymlink(join(folder, 'scenes'))
+      ? { error: `${file}: is a symlink; a look holds plain files only` }
+      : readText(join(folder, file), file)
 
     if (scene.text !== undefined) {
       files[file] = scene.text
