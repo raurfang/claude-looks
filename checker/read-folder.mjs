@@ -1,5 +1,6 @@
 // Reads one look folder from disk for the CLI and the gallery build. Every file is read as bytes
-// and decoded strictly: a plain 'utf8' read would replace bad bytes with U+FFFD and hide them.
+// and decoded strictly: a plain 'utf8' read would replace bad bytes with U+FFFD and hide them,
+// and a default TextDecoder would drop a leading byte-order mark.
 
 import { readFileSync, lstatSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
@@ -34,7 +35,9 @@ function readText(path, name) {
     return { error: `${name}: is not a plain file` }
   }
   try {
-    return { text: new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(path)) }
+    // ignoreBOM keeps a leading byte-order mark in the text, so the checker sees it and refuses
+    // the file, and the text re-encodes to exactly the bytes on disk.
+    return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(path)) }
   } catch (error) {
     return { error: error instanceof TypeError ? `${name}: not valid UTF-8` : `${name}: could not read: ${error.message}` }
   }

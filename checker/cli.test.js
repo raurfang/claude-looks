@@ -173,3 +173,25 @@ test('readLookFolder refuses scenes read through a symlinked scenes folder', t =
   assert.deepEqual(errors, ['scenes/main.svg: is a symlink; a look holds plain files only'])
   assert.equal(files['scenes/main.svg'], undefined)
 })
+
+test('a scene file starting with a byte-order mark fails the CLI', t => {
+  const folder = lookFolder(t, 'tester', 'test-look', lookAs('tester', 'test-look'), {
+    'scenes/main.svg': `﻿${validScene()}`,
+  })
+  const { status, stdout } = run(folder)
+  assert.equal(status, 1, stdout)
+  assert.match(stdout, /byte-order mark/)
+})
+
+test('a look.json starting with a byte-order mark fails the CLI', t => {
+  const folder = lookFolder(t, 'tester', 'test-look', `﻿${JSON.stringify(lookAs('tester', 'test-look'))}`)
+  const { status, stdout } = run(folder)
+  assert.equal(status, 1, stdout)
+  assert.match(stdout, /^ {2}look\.json: starts with a byte-order mark/m)
+})
+
+test('readLookFolder keeps a byte-order mark, so the text re-encodes to the bytes on disk', t => {
+  const scene = `﻿${validScene()}`
+  const folder = lookFolder(t, 'tester', 'test-look', lookAs('tester', 'test-look'), { 'scenes/main.svg': scene })
+  assert.equal(readLookFolder(folder).files['scenes/main.svg'], scene)
+})
