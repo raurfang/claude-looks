@@ -1,0 +1,11 @@
+{
+  "name": "claude-looks",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Looks (themes) for the Claude Code looks mod, with the look format v1 checker",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test"
+  }
+}
