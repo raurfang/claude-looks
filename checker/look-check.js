@@ -195,7 +195,7 @@ function checkSceneEntries(scenes, errors) {
 }
 
 // A scene's file sits in the look's own scenes/ folder, so a path never leaves the look.
-const SCENE_FILE = /^scenes\/[a-z0-9-]{1,32}\.svg$/
+export const SCENE_FILE = /^scenes\/[a-z0-9-]{1,32}\.svg$/
 
 // Scene entries whose name and file passed the structure checks, so their file is safe to read.
 function readableScenes(scenes) {

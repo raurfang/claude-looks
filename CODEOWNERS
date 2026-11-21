@@ -1,0 +1,4 @@
+# Each author folder under looks/ maps to the GitHub login that maintains it. A look's `author`
+# is a handle, not necessarily a GitHub login, so add a line here when a new author folder lands.
+* @raurfang
+/looks/raurfang/ @raurfang
