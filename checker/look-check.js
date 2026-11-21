@@ -239,20 +239,133 @@ function readScenes(scenes, readScene, result) {
   return texts
 }
 
-// What the engine refuses in a scene's SVG. It reads comment words too, so a word such as
-// `href` inside a comment is refused like an attribute.
+// What the engine refuses in a scene's SVG, from the Backdrop render answer in the engine types
+// (claude-code.d.ts 2.1.326). It reads comment words too, so a word such as `href` inside a
+// comment is refused like an attribute. Each rule reports once per scene.
 const SCENE_RULES = [
   [/<image/i, 'holds <image; a scene is pure vector, with no embedded pictures'],
   [/data:/i, 'holds data:; a scene takes no data: URIs'],
-  [/\sdata-[^\s=>]*\s*=/i, 'holds a data- attribute, which the engine refuses'],
+  [/\sdata-[^\s=>]*\s*=/i, DATA_ATTRIBUTE()],
   [/<script/i, 'holds <script; a scene runs no code'],
   [/<foreignObject/i, 'holds <foreignObject, which the engine refuses'],
   [/<!\[CDATA\[/i, 'holds a CDATA section, which the engine refuses'],
-  [/href/i, 'holds the word href (in an attribute, text or comment), which the engine refuses'],
+  [/href/i, 'holds the word href (in an attribute, text or comment); this checker refuses every href'],
   [/url\(\s*(?!['"]?\s*#)/i, 'holds an external url( reference; only url(#id) is allowed'],
+  [/base64/i, 'holds the word base64, which the engine refuses'],
+  [/<feImage/i, 'holds <feImage, which the engine refuses'],
+  [/@font-face/i, 'holds @font-face; a scene takes no fonts'],
+  [/@import/i, 'holds @import, which the engine refuses'],
+  [/image-set\s*\(/i, 'holds image-set(), which the engine refuses'],
+  [/(?<![\w-])src\s*\(/i, 'holds src(), which the engine refuses'],
+  [/cross-fade\s*\(/i, 'holds cross-fade(), which the engine refuses'],
+  [/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/, 'holds a control character, which the engine refuses'],
+  [/<!DOCTYPE/i, 'holds a DOCTYPE, which the engine refuses'],
+  [/<!ENTITY/i, 'holds an ENTITY declaration, which the engine refuses'],
 ]
 
+function DATA_ATTRIBUTE() {
+  return 'holds a data- attribute, which the engine refuses'
+}
+
 const ANIMATION = /<animate|<set[\s/>]|@keyframes/i
+
+// A leading XML declaration, which the engine allows when its encoding is UTF-8 or absent.
+const XML_DECLARATION = /^<\?xml\s[^?]*\?>/
+
+// One attribute in a tag: name, then optionally = and a quoted or bare value.
+const ATTRIBUTE = /\s*([^\s=/>"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/y
+
+// A start or empty tag, skipping `>` inside quoted values. End tags, comments and declarations
+// start with `</`, `<!` or `<?` and are not matched.
+const START_TAG = /<(?![!?/])(?:[^>"']|"[^"]*"|'[^']*')*>/g
+
+// Problems in how the SVG is put together: the parts of the engine's list that a plain pattern
+// cannot see (comments, <style> blocks, tags and attributes, character references, the root).
+function structureProblems(text) {
+  const problems = []
+  let body = text.replace(/^﻿/, '')
+  const declaration = XML_DECLARATION.exec(body)
+
+  if (declaration) {
+    const encoding = /encoding\s*=\s*["']([^"']*)["']/.exec(declaration[0])
+
+    if (encoding && encoding[1].toLowerCase() !== 'utf-8') {
+      problems.push(`declares the encoding ${encoding[1]}; a scene is UTF-8`)
+    }
+    body = body.slice(declaration[0].length)
+  }
+  if (body.includes('<?')) {
+    problems.push('holds <? (a processing instruction such as <?xml-stylesheet), which the engine refuses')
+  }
+  if (!(body.trimStart().startsWith('<svg') && body.trimEnd().endsWith('</svg>'))) {
+    problems.push('must be one <svg ...>...</svg> document')
+  }
+
+  // Comments: a plain one stands; one holding < or --, or left open, hides markup.
+  const withoutComments = body.replace(/<!--([\s\S]*?)(-->|$)/g, (_, inner, close) => {
+    if (close === '') {
+      problems.push('holds a comment with no end (-->)')
+    } else if (inner.includes('<') || inner.includes('--')) {
+      problems.push('holds a comment with < or -- inside it, which the engine refuses')
+    }
+    return ' '
+  })
+
+  // <style> blocks: closed, no element inside, no backslash.
+  const opened = (withoutComments.match(/<style[\s>]/gi) ?? []).length
+  const closed = (withoutComments.match(/<\/style\s*>/gi) ?? []).length
+
+  if (opened > closed) {
+    problems.push('holds a <style> with no end tag, which the engine refuses')
+  }
+  const withoutStyles = withoutComments.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_, open, css, close) => {
+    // CDATA has its own rule; its markers are not an element.
+    if (css.replace(/<!\[CDATA\[|\]\]>/g, '').includes('<')) {
+      problems.push('holds an element inside <style>, which the engine refuses')
+    }
+    if (css.includes('\\')) {
+      problems.push('holds a backslash in <style>, which the engine refuses')
+    }
+    return `${open} ${close}`
+  })
+
+  // Character references: only the five named ones.
+  if (/&(?!(?:amp|lt|gt|quot|apos);)/.test(withoutStyles)) {
+    problems.push('holds a character reference other than &amp; &lt; &gt; &quot; &apos;, which the engine refuses')
+  }
+
+  // Tags and attributes.
+  for (const [tag] of withoutStyles.matchAll(START_TAG)) {
+    if (tag.includes('\\')) {
+      problems.push('holds a backslash in a tag, which the engine refuses')
+    }
+    const inner = tag.slice(1, tag.endsWith('/>') ? -2 : -1).replace(/^[^\s/>]+/, '')
+
+    ATTRIBUTE.lastIndex = 0
+    let match
+
+    while (ATTRIBUTE.lastIndex < inner.length && (match = ATTRIBUTE.exec(inner)) !== null) {
+      const [, name, value] = match
+
+      if (value === undefined) {
+        problems.push('holds an attribute with no value, which the engine refuses')
+      } else if (/[<>]/.test(value)) {
+        problems.push('holds an attribute value with < or > in it, which the engine refuses')
+      }
+      if (/^data-/i.test(name)) {
+        problems.push(DATA_ATTRIBUTE())
+      }
+    }
+    if (inner.slice(ATTRIBUTE.lastIndex).trim() !== '' && match === null) {
+      problems.push('holds a tag the checker cannot read')
+    }
+  }
+  // A `<` that opens a tag the pattern above could not read (an unclosed quote, say).
+  if (/<[A-Za-z]/.test(withoutStyles.replace(START_TAG, ' '))) {
+    problems.push('holds a tag the checker cannot read')
+  }
+  return problems
+}
 
 function checkSceneText(text, path, { errors, warnings }) {
   if (text.length > LIMITS.scene) {
@@ -261,10 +374,14 @@ function checkSceneText(text, path, { errors, warnings }) {
   if (text.startsWith('﻿')) {
     errors.push(`${path}: starts with a byte-order mark; save the file as UTF-8 without one`)
   }
-  for (const [pattern, message] of SCENE_RULES) {
-    if (pattern.test(text)) {
-      errors.push(`${path}: ${message}`)
-    }
+
+  const problems = new Set(SCENE_RULES.filter(([pattern]) => pattern.test(text)).map(([, message]) => message))
+
+  for (const problem of structureProblems(text)) {
+    problems.add(problem)
+  }
+  for (const problem of problems) {
+    errors.push(`${path}: ${problem}`)
   }
   if (ANIMATION.test(text) && !/viewBox/.test(text)) {
     warnings.push(`${path}: animated but has no viewBox anywhere, so it may not scale to the window`)

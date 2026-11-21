@@ -127,15 +127,28 @@ Example, a winter scene by default and one scene per other season:
 
 ## Scenes
 
-A scene is one SVG file of at most 131,072 characters, saved as UTF-8 without a byte-order mark.
-The engine draws only pure vector art, and the checker refuses what the engine would refuse:
+A scene is one SVG document, `<svg ...>...</svg>`, of at most 131,072 characters, saved as UTF-8
+without a byte-order mark. An XML declaration in front is fine if its encoding is UTF-8 or absent.
+The engine draws only pure vector art and refuses a scene that holds anything on its list (from the
+engine types, claude-code.d.ts 2.1.326). The checker refuses the same things, so a look that passes
+does not paint nothing:
 
-- no `<image>`, no `data:` URIs, no `data-*` attributes;
-- no `<script>`, no `<foreignObject>`, no CDATA sections;
-- no `href` anywhere, `xlink:href` included. The engine reads comment words too, so the word
-  `href` inside a comment is refused as well;
-- no external `url(...)` references. `url(#id)`, pointing at a gradient or filter in the same file,
-  is fine.
+- no `<image>`, `<feImage>`, `<script>` or `<foreignObject>`;
+- no `data:` URIs, no `base64`, no `data-*` attributes;
+- no `@font-face`, `@import`, `image-set()`, `src()` or `cross-fade()`;
+- no `url(...)` except a local `url(#id)`, pointing at a gradient or filter in the same file;
+- no DOCTYPE, ENTITY, CDATA section or `<?` processing instruction (`<?xml-stylesheet` included);
+- no character reference other than `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&apos;`, and no control
+  characters;
+- no backslash in a `<style>` block or inside a tag (a backslash in text is fine);
+- no element inside `<style>`, and every `<style>` closed;
+- every attribute has a quoted or bare value, and no value holds `<` or `>`;
+- a comment holds no `<` and no `--`, and is closed.
+
+The checker is stricter than the engine in one place: it refuses the word `href` anywhere,
+`xlink:href` and comments included, where the engine allows an `href` to a local `#fragment`.
+Draw the shape in place instead of reusing it with `<use>`. The engine reads comment words too, so
+a forbidden word inside a comment is refused like one in an attribute.
 
 Animation is allowed (SMIL or CSS `@keyframes`). Under reduced motion the animation is removed, so
 the still frame must look finished on its own. An animated scene with no `viewBox` anywhere gets a

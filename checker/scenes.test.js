@@ -133,3 +133,68 @@ test('an animated scene with viewBox on a nested svg has no warning', () => {
   assert.deepEqual(errors, [])
   assert.deepEqual(warnings, [])
 })
+
+// The rest of the engine's refusal list for an Svg (claude-code.d.ts 2.1.326, the Backdrop render
+// answer): constructs that would make a look pass the checker and then paint nothing.
+const ENGINE_REFUSED = [
+  ['base64', '<text>base64</text>'],
+  ['feImage', '<filter id="f"><feImage/></filter>'],
+  ['@font-face', '<style>@font-face { font-family: x }</style>'],
+  ['@import', '<style>@import "x.css";</style>'],
+  ['image-set()', '<rect style="fill:image-set(#a 1x)" width="1" height="1"/>'],
+  ['src()', '<style>.a { fill: src(#a) }</style>'],
+  ['cross-fade()', '<rect style="fill:cross-fade(#a, #b)" width="1" height="1"/>'],
+  ['<?xml-stylesheet', '<?xml-stylesheet type="text/css"?>'],
+  ['another processing instruction', '<?foo bar?>'],
+  ['a backslash in <style>', '<style>.a { fill: \\66 ff }</style>'],
+  ['a backslash in a tag', '<rect class="a\\b" width="1" height="1"/>'],
+  ['a numeric character reference', '<text>&#114;</text>'],
+  ['a named character reference other than the five', '<text>&nbsp;</text>'],
+  ['a control character', '<text>\u0001</text>'],
+  ['a DOCTYPE', '<!DOCTYPE x>'],
+  ['an ENTITY', '<!ENTITY x "y">'],
+  ['an element inside <style>', '<style>.a { fill: red }<g/></style>'],
+  ['a <style> with no end tag', '<style>.a { fill: red }'],
+  ['an attribute with no value', '<rect hidden width="1" height="1"/>'],
+  ['an attribute value holding >', '<rect class="a>b" width="1" height="1"/>'],
+  ['an attribute value holding <', '<rect class="a<b" width="1" height="1"/>'],
+  ['a data- attribute with no space before it', '<rect fill="#fff"data-x="1" width="1" height="1"/>'],
+  ['a comment holding --', '<!-- a -- b -->'],
+  ['a comment holding <', '<!-- a < b -->'],
+  ['an unclosed comment', '<!-- never closed'],
+]
+
+for (const [label, inner] of ENGINE_REFUSED) {
+  test(`a scene holding ${label} is one error`, () => {
+    assertOneError(checkScene(withInner(inner)).errors, 'scenes.main')
+  })
+}
+
+test('an XML declaration with another encoding is one error', () => {
+  assertOneError(checkScene(`<?xml version="1.0" encoding="ISO-8859-1"?>${validScene()}`).errors, 'scenes.main', 'UTF-8')
+})
+
+test('a scene that is not an <svg> document is one error', () => {
+  assertOneError(checkScene('hello world').errors, 'scenes.main', '<svg')
+  assertOneError(checkScene(`${validScene()}<g/>`).errors, 'scenes.main', '<svg')
+})
+
+const ENGINE_ALLOWED = [
+  ['a UTF-8 XML declaration', `<?xml version="1.0" encoding="UTF-8"?>\n${validScene()}`],
+  ['an XML declaration with no encoding', `<?xml version="1.0"?>${validScene()}`],
+  ['the five named character references', withInner('<text>&amp;&lt;&gt;&quot;&apos;</text>')],
+  ['a plain XML comment', withInner('<!-- a setting sun -->')],
+  ['a closed CSS comment and a media query', withInner('<style>/* night */ @media (prefers-color-scheme: dark) { .a { fill: #000 } }</style>')],
+  ['a backslash in text', withInner('<text>a\\b</text>')],
+  ['single-quoted attributes and a self-closing tag', withInner("<rect width='1' height='1' fill='#000'/>")],
+]
+
+for (const [label, scene] of ENGINE_ALLOWED) {
+  test(`a scene with ${label} passes`, () => {
+    assert.deepEqual(checkScene(scene).errors, [])
+  })
+}
+
+test('a tag with an unclosed quote is one error', () => {
+  assertOneError(checkScene(withInner('<rect fill="#000 width="1"/>')).errors, 'scenes.main')
+})
