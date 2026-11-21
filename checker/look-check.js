@@ -3,7 +3,15 @@
 // from a look; every problem comes back as a line in `errors` or `warnings`, each starting with
 // the field path it is about.
 
+import { makeColors } from './make-colors.js'
+
 export const FORMAT = 1
+
+// Shader name to the refs allowed to use it. candy-paint hard-codes Candy Console's geometry, so
+// on any other scene its steam would rise from an empty spot.
+export const SHADERS = Object.freeze({
+  'candy-paint': Object.freeze(['raurfang/candy-console', 'candy-console']),
+})
 
 export const LIMITS = Object.freeze({ scene: 131072, look: 1048576 })
 
@@ -76,6 +84,9 @@ function checkInto(result, look, readScene, options) {
   const sceneTexts = readScenes(look.scenes, readScene, result)
   checkSceneReferences(look, errors)
   checkSize(look, sceneTexts, errors)
+  checkPalette(look, result)
+  checkShader(look, typeof options.ref === 'string' ? options.ref : `${look.author}/${look.id}`, errors)
+  checkVariants(look.variants, errors)
 }
 
 function checkStructure(look, errors) {
@@ -283,4 +294,189 @@ function checkSize(look, sceneTexts, errors) {
   if (bytes > LIMITS.look) {
     errors.push(`look: ${bytes} bytes in all, over the 1 MiB limit (${LIMITS.look} bytes)`)
   }
+}
+
+// The palette is the makeColors input minus `label` and `id`; the mod fills `label` from `name`.
+function checkPalette(look, result) {
+  const { palette } = look
+
+  if (!isRecord(palette)) {
+    return
+  }
+  for (const key of ['label', 'id']) {
+    if (Object.hasOwn(palette, key)) {
+      result.errors.push(`palette.${key}: leave it out; the mod fills it in`)
+    }
+  }
+  if (Object.hasOwn(palette, 'label') || Object.hasOwn(palette, 'id')) {
+    return
+  }
+
+  const label = typeof look.name === 'string' && look.name.length >= 1 && look.name.length <= MAX_NAME ? look.name : 'Look'
+  let made
+
+  try {
+    made = makeColors({ ...palette, label })
+  } catch (error) {
+    result.errors.push(`palette: makeColors refused it: ${error?.message ?? String(error)}`)
+    return
+  }
+
+  const refused = made.problems.filter(line => line.startsWith("Desktop won't paint"))
+  const contrast = made.problems.filter(line => !line.startsWith("Desktop won't paint"))
+
+  result.colors = made.theme
+  result.contrastCount = contrast.length
+  result.errors.push(...refused.map(line => `palette: ${line}`))
+  if (contrast.length > 0) {
+    result.warnings.push(`palette: ${contrast.length} contrast lines under the bar`)
+  }
+}
+
+function checkShader(look, ref, errors) {
+  const { shader } = look
+
+  if (shader === null || !Object.hasOwn(look, 'shader')) {
+    return
+  }
+  if (typeof shader !== 'string') {
+    errors.push(`shader: must be null or a shader name; got ${shown(shader)}`)
+  } else if (!Object.hasOwn(SHADERS, shader)) {
+    errors.push(`shader: unknown shader ${shader}`)
+  } else if (!SHADERS[shader].includes(ref)) {
+    errors.push(`shader: ${shader} is not open to ${ref}; only ${SHADERS[shader].join(', ')} may use it`)
+  }
+}
+
+const VARIANT_KEYS = ['when', 'backdrop']
+
+// Each `when` key: its range and what one entry must be.
+const WHEN_NUMBERS = {
+  months: [1, 12],
+  weekdays: [1, 7],
+  hours: [0, 23],
+}
+
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+
+// "MM-DD" as month * 100 + day, or undefined when it is not a real calendar day.
+function monthDay(text) {
+  const match = /^(\d{2})-(\d{2})$/.exec(text)
+
+  if (!match) {
+    return undefined
+  }
+  const month = Number(match[1])
+  const day = Number(match[2])
+
+  return month >= 1 && month <= 12 && day >= 1 && day <= DAYS_IN_MONTH[month - 1] ? month * 100 + day : undefined
+}
+
+// A `dates` entry as [from, to] in month * 100 + day, or undefined when it is malformed.
+function dateRange(entry) {
+  if (typeof entry !== 'string') {
+    return undefined
+  }
+  const parts = entry.split('..')
+
+  if (parts.length > 2) {
+    return undefined
+  }
+  const [from, to] = [monthDay(parts[0]), monthDay(parts[parts.length - 1])]
+
+  return from === undefined || to === undefined ? undefined : [from, to]
+}
+
+function checkVariants(variants, errors) {
+  if (!Array.isArray(variants)) {
+    if (variants !== undefined) {
+      errors.push(`variants: must be a list; got ${shown(variants)}`)
+    }
+    return
+  }
+  variants.forEach((variant, i) => {
+    const path = `variants[${i}]`
+
+    if (!isRecord(variant)) {
+      errors.push(`${path}: must be an object { when, backdrop }; got ${shown(variant)}`)
+      return
+    }
+    for (const key of Object.keys(variant)) {
+      if (!VARIANT_KEYS.includes(key)) {
+        errors.push(`${path}.${key}: unknown key; a variant changes the backdrop only`)
+      }
+    }
+    if (!isRecord(variant.backdrop)) {
+      errors.push(`${path}.backdrop: required, an object`)
+    }
+    checkWhen(variant.when, `${path}.when`, errors)
+  })
+}
+
+function checkWhen(when, path, errors) {
+  if (!isRecord(when)) {
+    errors.push(`${path}: required, an object of months, weekdays, hours or dates`)
+    return
+  }
+  for (const [key, values] of Object.entries(when)) {
+    const keyPath = `${path}.${key}`
+
+    if (!Object.hasOwn(WHEN_NUMBERS, key) && key !== 'dates') {
+      errors.push(`${keyPath}: unknown key; use months, weekdays, hours or dates`)
+      continue
+    }
+    if (!Array.isArray(values) || values.length === 0) {
+      errors.push(`${keyPath}: must be a non-empty list; got ${shown(values)}`)
+      continue
+    }
+    if (key === 'dates') {
+      values.forEach((entry, i) => {
+        if (dateRange(entry) === undefined) {
+          errors.push(`${keyPath}[${i}]: must be "MM-DD" or "MM-DD..MM-DD" with real days; got ${shown(entry)}`)
+        }
+      })
+      continue
+    }
+    const [min, max] = WHEN_NUMBERS[key]
+
+    values.forEach((value, i) => {
+      if (!(Number.isInteger(value) && value >= min && value <= max)) {
+        errors.push(`${keyPath}[${i}]: must be a whole number from ${min} to ${max}; got ${shown(value)}`)
+      }
+    })
+  }
+}
+
+function inRange([from, to], day) {
+  return from <= to ? day >= from && day <= to : day >= from || day <= to
+}
+
+function whenMatches(when, now) {
+  if (!isRecord(when)) {
+    return false
+  }
+  const month = now.getMonth() + 1
+  const weekday = now.getDay() === 0 ? 7 : now.getDay()
+  const day = month * 100 + now.getDate()
+  const has = (key, value) => !Object.hasOwn(when, key) || (Array.isArray(when[key]) && when[key].includes(value))
+
+  return (
+    has('months', month) &&
+    has('weekdays', weekday) &&
+    has('hours', now.getHours()) &&
+    (!Object.hasOwn(when, 'dates') ||
+      (Array.isArray(when.dates) && when.dates.some(entry => {
+        const range = dateRange(entry)
+        return range !== undefined && inRange(range, day)
+      })))
+  )
+}
+
+// The backdrop for a moment in local time: the first variant whose `when` matches, else the
+// look's own backdrop.
+export function pickBackdrop(look, now) {
+  const variants = isRecord(look) && Array.isArray(look.variants) ? look.variants : []
+  const match = variants.find(variant => isRecord(variant) && whenMatches(variant.when, now))
+
+  return match !== undefined ? match.backdrop : isRecord(look) ? look.backdrop : undefined
 }

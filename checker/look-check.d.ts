@@ -26,9 +26,10 @@ export type LookJson = {
 export type CheckResult = {
   errors: string[]
   warnings: string[]
-  // The resolved theme colors from makeColors (its `theme`), or undefined when the palette failed.
+  // The resolved theme colors from makeColors (its `theme`), or undefined when makeColors was not
+  // run (palette not an object, or holding label or id) or threw.
   colors: object | undefined
-  // How many makeColors contrast lines remain, none of which stops Desktop painting.
+  // How many makeColors problem lines remain that do not stop Desktop painting (those are errors).
   contrastCount: number
 }
 

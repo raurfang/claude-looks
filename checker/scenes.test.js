@@ -14,7 +14,9 @@ function sceneOfLength(length) {
 const withInner = inner => validScene().replace('</svg>', `${inner}</svg>`)
 
 function checkScene(scene) {
-  return checkLook(validLook(), sceneReader({ 'scenes/main.svg': scene }))
+  const result = checkLook(validLook(), sceneReader({ 'scenes/main.svg': scene }))
+  // The fixture palette leaves contrast warnings; these tests are about scene warnings only.
+  return { ...result, warnings: result.warnings.filter(line => line.startsWith('scenes.')) }
 }
 
 function assertOneError(errors, ...parts) {
