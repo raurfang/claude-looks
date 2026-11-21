@@ -52,3 +52,21 @@ export const SHADERS: Record<string, readonly string[]>
 export const LIMITS: { scene: 131072; look: 1048576 }
 
 export const TOP_LEVEL_KEYS: readonly string[]
+
+// The look format version this checker reads.
+export const FORMAT: 1
+
+// The patterns for id, author, scene names, version and tags.
+export const PATTERNS: {
+  readonly id: RegExp
+  readonly author: RegExp
+  readonly scene: RegExp
+  readonly version: RegExp
+  readonly tag: RegExp
+}
+
+// A scene's `file`: scenes/<name>.svg inside the look's folder.
+export const SCENE_FILE: RegExp
+
+// The design-system color names a still ground may use (ThemeColorName in the engine types).
+export const COLOR_NAMES: readonly string[]
