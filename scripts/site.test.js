@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -51,7 +51,11 @@ test('the index page holds every card in the HTML, with filter data', async t =>
   const out = await realSite(t)
   const html = read(out, 'index.html')
 
-  assert.equal(count(html, '<li class="card"'), 4)
+  // One card per look folder in the repo (looks/<author>/<id>/look.json).
+  const looks = readdirSync(join(repo, 'looks')).flatMap(author =>
+    readdirSync(join(repo, 'looks', author)).filter(id => existsSync(join(repo, 'looks', author, id, 'look.json'))),
+  )
+  assert.equal(count(html, '<li class="card"'), looks.length)
   assert.match(html, /href="look\/raurfang\/night-drive\/"/)
   assert.match(html, />Night Drive</)
   assert.match(html, /raurfang/)

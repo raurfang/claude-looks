@@ -26,9 +26,13 @@ const BUILT_IN = {
   'raurfang/night-drive': { ceiling: 18, shader: null },
   'raurfang/night-drive-vector': { ceiling: 18, shader: null },
   'raurfang/candy-console': { ceiling: 20, shader: 'candy-paint' },
+  'raurfang/night-transit': { ceiling: 16, shader: null },
+  'raurfang/factory-floor': { ceiling: 21, shader: null },
+  'raurfang/datamatics': { ceiling: 18, shader: null },
+  'raurfang/breadboard': { ceiling: 18, shader: null },
 }
 
-test('the four built-in looks are in the library', () => {
+test('the built-in looks are in the library', () => {
   for (const ref of Object.keys(BUILT_IN)) {
     assert.ok(folders.includes(ref), `missing looks/${ref}`)
   }
