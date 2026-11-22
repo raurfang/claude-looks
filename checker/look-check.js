@@ -282,6 +282,122 @@ function DATA_ATTRIBUTE() {
 
 const ANIMATION = /<animate|<set[\s/>]|@keyframes/i
 
+// The desktop draws a scene that moves through its backdrop player, which takes only the
+// elements, at-rules and CSS functions below. One thing off these lists sends the whole scene
+// down the still route, whose scrub removes every animation: the look paints, but stands still.
+// Read from the player's scene check in Claude.app 6.28899.6 on 2026-11-22 (claude-mods
+// tools/svg-probe extracts it); a later app may take more.
+const PLAYER_SMIL = new Set(['animate', 'animateMotion', 'animateTransform', 'set'])
+const PLAYER_ELEMENTS = new Set([
+  ...PLAYER_SMIL,
+  'circle', 'clipPath', 'defs', 'desc', 'ellipse', 'feBlend', 'feColorMatrix', 'feComponentTransfer',
+  'feComposite', 'feConvolveMatrix', 'feDisplacementMap', 'feDropShadow', 'feFlood', 'feFuncA',
+  'feFuncB', 'feFuncG', 'feFuncR', 'feGaussianBlur', 'feMerge', 'feMergeNode', 'feMorphology',
+  'feOffset', 'feTurbulence', 'filter', 'g', 'line', 'linearGradient', 'marker', 'mask', 'mpath',
+  'path', 'pattern', 'polygon', 'polyline', 'radialGradient', 'rect', 'stop', 'style', 'svg',
+  'symbol', 'text', 'textPath', 'title', 'tspan', 'use',
+  // Removed before the check, with comments.
+  'metadata',
+])
+const PLAYER_AT_RULES = new Set([
+  '-webkit-keyframes', 'charset', 'container', 'counter-style', 'keyframes', 'layer', 'media', 'page',
+  'position-try', 'property', 'scope', 'starting-style', 'supports', 'view-transition',
+])
+const PLAYER_FUNCTIONS = new Set([
+  'url',
+  ...('alpha.color.color-mix.contrast-color.dynamic-range-limit-mix.hsl.hsla.hwb.lab.lch.light-dark.' +
+    'oklab.oklch.palette-mix.rgb.rgba.-webkit-calc.abs.acos.add.anchor.anchor-size.asin.atan.atan2.' +
+    'calc.calc-size.clamp.cos.exp.fit-content.hypot.log.max.min.minmax.mod.pow.progress.rem.repeat.' +
+    'round.sibling-count.sibling-index.sign.sin.sqrt.superellipse.tan.env.if.var.anchored.at-rule.' +
+    'font-format.font-tech.media.named-feature.scroll-state.selector.style.supports.circle.ellipse.' +
+    'inset.path.polygon.ray.rect.shape.xywh.-webkit-gradient.-webkit-linear-gradient.' +
+    '-webkit-radial-gradient.-webkit-repeating-linear-gradient.-webkit-repeating-radial-gradient.' +
+    'color-stop.conic-gradient.from.linear-gradient.radial-gradient.repeating-conic-gradient.' +
+    'repeating-linear-gradient.repeating-radial-gradient.to.matrix.matrix3d.perspective.rotate.' +
+    'rotate3d.rotatex.rotatey.rotatez.scale.scale3d.scalex.scaley.scalez.skew.skewx.skewy.translate.' +
+    'translate3d.translatex.translatey.translatez.accesskey.cubic-bezier.linear.scroll.steps.view.' +
+    'wallclock.blur.brightness.contrast.drop-shadow.grayscale.hue-rotate.invert.opacity.saturate.' +
+    'sepia.annotation.character-variant.counter.counters.ornaments.styleset.stylistic.swash.' +
+    '-webkit-any.active-view-transition-type.cue.dir.has.highlight.host.host-context.is.lang.not.' +
+    'nth-child.nth-last-child.nth-last-of-type.nth-of-type.part.picker.scroll-button.slotted.state.' +
+    'view-transition-group.view-transition-group-children.view-transition-image-pair.' +
+    'view-transition-new.view-transition-old').split('.'),
+])
+// What makes the player take a scene: a SMIL element, or one of these words in a <style> block or
+// a style attribute.
+const PLAYER_MOTION = /animation|transition|@keyframes/i
+// The player's own pattern for a CSS function name, run over <style> text and attribute values.
+const CSS_FUNCTION = /([^\s()[\]{}<>;:,.'"`=+*/!@#$%^&|~?]{0,64})\(/g
+const CSS_AT_RULE = /@(-?[A-Za-z][\w-]*)/g
+// The one form of prefers-color-scheme the player keeps (it rewrites it to the app's scheme).
+const PLAIN_SCHEME = /\(\s*prefers-color-scheme(?:\s*:\s*(?:dark|light))?\s*\)/gi
+
+// What the player refuses in CSS text or an attribute value.
+function playerCssRefusals(value, refused) {
+  if (/prefers-color-scheme/i.test(value.replace(PLAIN_SCHEME, ''))) {
+    refused.add('prefers-color-scheme outside a plain (prefers-color-scheme: dark) or (... light) query')
+  }
+  for (const [, name] of value.matchAll(CSS_FUNCTION)) {
+    const lower = name.toLowerCase()
+
+    if (lower !== '' && !PLAYER_FUNCTIONS.has(lower)) {
+      refused.add(`${lower}()`)
+    }
+  }
+  for (const [, name] of value.matchAll(CSS_AT_RULE)) {
+    if (!PLAYER_AT_RULES.has(name.toLowerCase())) {
+      refused.add(`@${name.toLowerCase()}`)
+    }
+  }
+}
+
+// What the backdrop player refuses in a scene that moves, in the order found; empty for a scene
+// that does not move, which the player never sees. Rules the engine list already refuses (href,
+// data:, an external url(), a backslash) are left to it.
+function movingSceneRefusals(text) {
+  const withoutComments = text.replace(/<!--[\s\S]*?(?:-->|$)/g, ' ')
+  const refused = new Set()
+  let moves = false
+  let withoutStyles = ''
+  let kept = 0
+
+  for (const { css, cssStart, cssEnd } of styleBlocks(withoutComments)) {
+    moves ||= PLAYER_MOTION.test(css)
+    playerCssRefusals(css, refused)
+    withoutStyles += `${withoutComments.slice(kept, cssStart)} `
+    kept = cssEnd
+  }
+  withoutStyles += withoutComments.slice(kept)
+
+  for (const [tag] of withoutStyles.matchAll(START_TAG)) {
+    const name = /^<([^\s/>]+)/.exec(tag)?.[1] ?? ''
+    const inner = tag.slice(1, tag.endsWith('/>') ? -2 : -1).slice(name.length)
+
+    if (PLAYER_SMIL.has(name)) {
+      moves = true
+    } else if (!PLAYER_ELEMENTS.has(name)) {
+      refused.add(`<${name}>`)
+    }
+    ATTRIBUTE.lastIndex = 0
+    let match
+
+    while (ATTRIBUTE.lastIndex < inner.length && (match = ATTRIBUTE.exec(inner)) !== null) {
+      const [, attribute, quoted = ''] = match
+      const value = quoted.replace(/^(["'])([\s\S]*)\1$/, '$2')
+      const lower = attribute.toLowerCase()
+
+      if (lower === 'style') {
+        moves ||= PLAYER_MOTION.test(value)
+      }
+      if (PLAYER_SMIL.has(name) && lower === 'attributename' && value.trim().toLowerCase().replace(/^.*:/s, '') === 'style') {
+        refused.add('SMIL on the style attribute')
+      }
+      playerCssRefusals(value, refused)
+    }
+  }
+  return moves ? [...refused] : []
+}
+
 // A leading XML declaration, which the engine allows when its encoding is UTF-8 or absent.
 const XML_DECLARATION = /^<\?xml\s[^?]*\?>/
 
@@ -434,6 +550,14 @@ function checkSceneText(text, path, { errors, warnings }) {
   }
   if (ANIMATION.test(text) && !/viewBox/.test(text)) {
     warnings.push(`${path}: animated but has no viewBox anywhere, so it may not scale to the window`)
+  }
+  const refused = movingSceneRefusals(text)
+
+  if (refused.length > 0) {
+    const shownRefused = refused.length > 6 ? [...refused.slice(0, 6), `${refused.length - 6} more`] : refused
+    warnings.push(
+      `${path}: moves, but the desktop's backdrop player refuses ${shownRefused.join(', ')}, so the desktop draws it still (player list from Claude 6.28899.6)`,
+    )
   }
 }
 

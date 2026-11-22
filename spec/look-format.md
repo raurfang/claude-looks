@@ -159,6 +159,17 @@ Animation is allowed (SMIL or CSS `@keyframes`). Under reduced motion the animat
 the still frame must look finished on its own. An animated scene with no `viewBox` anywhere gets a
 warning, because it may not scale to the window. A `viewBox` on a nested `<svg>` counts.
 
+The desktop plays a scene that moves (a SMIL element, or `animation`, `transition` or `@keyframes`
+in its CSS) through a backdrop player that takes a shorter list than the engine. One element,
+at-rule or CSS function off that list sends the whole scene down the still route, where every
+animation is removed: the look paints but stands still, and nothing says why. The checker warns
+about this, naming what the player refuses. Common ones are `<switch>`, `<feTile>`, the lighting
+filters (`<feDiffuseLighting>`, `<feSpecularLighting>` and their lights), `<animateColor>`, a CSS
+function such as `attr()`, an at-rule such as `@font-feature-values`, SMIL on the `style`
+attribute, and `prefers-color-scheme` in any form other than `(prefers-color-scheme: dark)` or
+`(... light)`. The list was read from Claude.app 6.28899.6 and may grow in later versions, so this
+is a warning, not an error.
+
 The whole look, `look.json` plus every scene, must stay under 1 MiB (1,048,576 bytes of UTF-8).
 
 ## Palette contrast
