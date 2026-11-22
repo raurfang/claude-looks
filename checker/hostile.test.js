@@ -19,16 +19,23 @@ const HOSTILE = {
   'a tag with a long run of attributes': fill('<svg ', 'a="1" ', '></svg>'),
 }
 
-// Generous for a slow CI machine; the shapes above took 3 to 30 seconds before the fix.
-const BUDGET_MS = 1000
+// Generous for a slow CI machine: each shape checks in under 20 ms once the scan is linear; they
+// took 0.3 to 30 seconds before.
+const BUDGET_MS = 250
 
-for (const [label, scene] of Object.entries(HOSTILE)) {
-  test(`a hostile scene (${label}) checks in under ${BUDGET_MS} ms`, () => {
-    assert.ok(scene.length <= LIMITS.scene && scene.length > LIMITS.scene - 16, `${scene.length} characters`)
-    const started = performance.now()
-    const { errors } = checkLook(validLook(), () => scene)
-    const elapsed = performance.now() - started
-    assert.ok(elapsed < BUDGET_MS, `${Math.round(elapsed)} ms`)
-    assert.ok(errors.length > 0 || label === 'a tag with a long run of attributes', 'a hostile scene should be refused')
-  })
+// The clock check reads <style> blocks too, so run every shape on a look with a clock as well.
+const looks = { 'no clock': validLook(), 'a clock': { ...validLook(), author: 'raurfang', id: 'breadboard', clock: 'seven-segment' } }
+
+for (const [shape, sceneText] of Object.entries(HOSTILE)) {
+  for (const [kind, look] of Object.entries(looks)) {
+    test(`a hostile scene (${shape}, ${kind}) checks in under ${BUDGET_MS} ms`, () => {
+      assert.ok(sceneText.length <= LIMITS.scene && sceneText.length > LIMITS.scene - 16, `${sceneText.length} characters`)
+      const started = performance.now()
+      const { errors } = checkLook(look, () => sceneText)
+      const elapsed = performance.now() - started
+      assert.ok(elapsed < BUDGET_MS, `${Math.round(elapsed)} ms`)
+      // The long run of attributes is a valid scene; with a clock it lacks the mark.
+      assert.ok(errors.length > 0 || (shape === 'a tag with a long run of attributes' && kind === 'no clock'), 'a hostile scene should be refused')
+    })
+  }
 }

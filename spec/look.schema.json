@@ -136,6 +136,13 @@
         "null"
       ],
       "description": "null, or a shader the mod ships that the checker allows for this look (v1: candy-paint for raurfang/candy-console only)."
+    },
+    "clock": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Absent or null: no clock. Otherwise a clock the mod ships that the checker allows for this look (v1: seven-segment for raurfang/breadboard only). Every scene the backdrop or a variant shows must then hold the mark /*clock*/ once inside a <style> element."
     }
   },
   "$defs": {

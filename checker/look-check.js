@@ -13,6 +13,15 @@ export const SHADERS = Object.freeze({
   'candy-paint': Object.freeze(['raurfang/candy-console', 'candy-console']),
 })
 
+// Clock name to the refs allowed to use it. The mod replaces a scene's `/*clock*/` mark with a CSS
+// rule lighting the current local time and redraws each minute. seven-segment lights the classes
+// s<position><segment>: position 0-3 (H H M M), segment a-g.
+export const CLOCKS = Object.freeze({
+  'seven-segment': Object.freeze(['raurfang/breadboard', 'breadboard']),
+})
+
+const CLOCK_MARK = '/*clock*/'
+
 export const LIMITS = Object.freeze({ scene: 131072, look: 1048576 })
 
 export const TOP_LEVEL_KEYS = Object.freeze([
@@ -29,9 +38,10 @@ export const TOP_LEVEL_KEYS = Object.freeze([
   'backdrop',
   'variants',
   'shader',
+  'clock',
 ])
 
-const OPTIONAL_KEYS = new Set(['backdrop'])
+const OPTIONAL_KEYS = new Set(['backdrop', 'clock'])
 
 export const PATTERNS = Object.freeze({
   id: /^[a-z0-9-]{1,48}$/,
@@ -82,10 +92,13 @@ function checkInto(result, look, readScene, options) {
   checkStructure(look, errors)
 
   const sceneTexts = readScenes(look.scenes, readScene, result)
+  const ref = typeof options.ref === 'string' ? options.ref : `${look.author}/${look.id}`
+
   checkSceneReferences(look, errors)
-  checkSize(look, sceneTexts, errors)
+  checkSize(look, [...sceneTexts.values()], errors)
   checkPalette(look, result)
-  checkShader(look, typeof options.ref === 'string' ? options.ref : `${look.author}/${look.id}`, errors)
+  checkShader(look, ref, errors)
+  checkClock(look, ref, sceneTexts, result)
   checkVariants(look.variants, errors)
   checkBackdrops(look, errors)
 }
@@ -207,9 +220,9 @@ function readableScenes(scenes) {
   )
 }
 
-// Reads and checks each scene; returns the texts read, for the size check.
+// Reads and checks each scene; returns the texts read by scene name, for the size and clock checks.
 function readScenes(scenes, readScene, result) {
-  const texts = []
+  const texts = new Map()
   const entries = readableScenes(scenes)
 
   if (entries.length > 0 && typeof readScene !== 'function') {
@@ -233,7 +246,7 @@ function readScenes(scenes, readScene, result) {
       result.errors.push(`scenes.${name}.file: ${file} must be read as text`)
       continue
     }
-    texts.push(text)
+    texts.set(name, text)
     checkSceneText(text, `scenes.${name}`, result)
   }
   return texts
@@ -280,6 +293,36 @@ const ATTRIBUTE = /\s*([^\s=/>"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+))?/y
 // pattern never re-scans the rest of the scene from every `<` (a run of `<` took 30 s).
 const START_TAG = /<(?![!?/])(?:[^<>"']|"[^"]*"|'[^']*')*>/g
 
+// The closed <style> blocks of a scene, found in one pass with indexOf: a pattern with a lazy body
+// re-scanned the rest of the scene from every unclosed <style> (0.3 s at the size limit, doubled
+// once the clock check read the blocks too).
+function styleBlocks(text) {
+  const lower = text.toLowerCase()
+  const blocks = []
+  let at = 0
+
+  for (;;) {
+    const open = lower.indexOf('<style', at)
+
+    if (open === -1) {
+      break
+    }
+    if (!/[\s>/]/.test(lower[open + 6] ?? '')) {
+      at = open + 6
+      continue
+    }
+    const cssStart = lower.indexOf('>', open) + 1
+    const cssEnd = cssStart === 0 ? -1 : lower.indexOf('</style', cssStart)
+
+    if (cssEnd === -1) {
+      break
+    }
+    blocks.push({ css: text.slice(cssStart, cssEnd), cssStart, cssEnd })
+    at = cssEnd + 7
+  }
+  return blocks
+}
+
 // Problems in how the SVG is put together: the parts of the engine's list that a plain pattern
 // cannot see (comments, <style> blocks, tags and attributes, character references, the root).
 function structureProblems(text) {
@@ -319,7 +362,10 @@ function structureProblems(text) {
   if (opened > closed) {
     problems.push('holds a <style> with no end tag, which the engine refuses')
   }
-  const withoutStyles = withoutComments.replace(/(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi, (_, open, css, close) => {
+  let withoutStyles = ''
+  let kept = 0
+
+  for (const { css, cssStart, cssEnd } of styleBlocks(withoutComments)) {
     // CDATA has its own rule; its markers are not an element.
     if (css.replace(/<!\[CDATA\[|\]\]>/g, '').includes('<')) {
       problems.push('holds an element inside <style>, which the engine refuses')
@@ -327,8 +373,10 @@ function structureProblems(text) {
     if (css.includes('\\')) {
       problems.push('holds a backslash in <style>, which the engine refuses')
     }
-    return `${open} ${close}`
-  })
+    withoutStyles += `${withoutComments.slice(kept, cssStart)} `
+    kept = cssEnd
+  }
+  withoutStyles += withoutComments.slice(kept)
 
   // Character references: only the five named ones.
   if (/&(?!(?:amp|lt|gt|quot|apos);)/.test(withoutStyles)) {
@@ -465,6 +513,62 @@ function checkShader(look, ref, errors) {
   } else if (!SHADERS[shader].includes(ref)) {
     errors.push(`shader: ${shader} is not open to ${ref}; only ${SHADERS[shader].join(', ')} may use it`)
   }
+}
+
+// Every scene the backdrop or a variant shows must carry the clock mark once, inside <style>.
+function checkClock(look, ref, sceneTexts, { errors, warnings }) {
+  const { clock } = look
+
+  if (clock === null || !Object.hasOwn(look, 'clock')) {
+    return
+  }
+  if (typeof clock !== 'string') {
+    errors.push(`clock: must be null or a clock name; got ${shown(clock)}`)
+    return
+  }
+  if (!Object.hasOwn(CLOCKS, clock)) {
+    errors.push(`clock: unknown clock ${clock}`)
+    return
+  }
+  if (!CLOCKS[clock].includes(ref)) {
+    errors.push(`clock: ${clock} is not open to ${ref}; only ${CLOCKS[clock].join(', ')} may use it`)
+  }
+
+  const backdrops = [look.backdrop, ...(Array.isArray(look.variants) ? look.variants.map(v => (isRecord(v) ? v.backdrop : undefined)) : [])]
+  const named = new Set(backdrops.filter(b => isRecord(b) && typeof b.scene === 'string').map(b => b.scene))
+
+  for (const name of named) {
+    const text = sceneTexts.get(name)
+
+    if (text === undefined) {
+      continue
+    }
+    const all = countOf(text, CLOCK_MARK)
+    const styled = styleBlocks(text).reduce((sum, { css }) => sum + countOf(css, CLOCK_MARK), 0)
+
+    if (all !== 1 || styled !== 1) {
+      errors.push(
+        all === 1
+          ? `scenes.${name}: the clock mark ${CLOCK_MARK} must sit inside a <style> element`
+          : `scenes.${name}: the ${clock} clock needs the mark ${CLOCK_MARK} exactly once, inside a <style> element; found ${all}`,
+      )
+    }
+    if (!SEGMENT_CLASS.test(text)) {
+      warnings.push(`scenes.${name}: no element has a clock segment class (s0a to s3g), so the ${clock} clock lights nothing`)
+    }
+  }
+}
+
+// A class attribute naming one of s0a..s3g.
+const SEGMENT_CLASS = /\sclass\s*=\s*(?:"[^"]*?(?<![\w-])s[0-3][a-g](?![\w-])[^"]*"|'[^']*?(?<![\w-])s[0-3][a-g](?![\w-])[^']*')/
+
+function countOf(text, part) {
+  let count = 0
+
+  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + part.length)) {
+    count += 1
+  }
+  return count
 }
 
 const VARIANT_KEYS = ['when', 'backdrop']

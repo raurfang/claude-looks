@@ -21,6 +21,8 @@ export type LookJson = {
   backdrop?: object
   variants: { when: When; backdrop: object }[]
   shader: string | null
+  // Absent or null: no clock. Otherwise a clock the mod ships, allowed for this look in CLOCKS.
+  clock?: string | null
 }
 
 export type CheckResult = {
@@ -48,6 +50,11 @@ export function pickBackdrop(look: LookJson, now: Date): LookJson['backdrop']
 
 // Shader name to the refs allowed to use it.
 export const SHADERS: Record<string, readonly string[]>
+
+// Clock name to the refs allowed to use it. With a clock, every scene the backdrop or a variant
+// shows holds the mark /*clock*/ once inside <style>; the mod replaces it with a CSS rule lighting
+// the current local time on classes s<position><segment> (position 0-3, segment a-g).
+export const CLOCKS: Record<string, readonly string[]>
 
 export const LIMITS: { scene: 131072; look: 1048576 }
 

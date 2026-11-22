@@ -53,7 +53,7 @@ The folder's `<author>` and `<id>` must equal the `author` and `id` in `look.jso
 }
 ```
 
-Every field is required except `backdrop`. Unknown keys are errors. A palette needs more than a
+Every field is required except `backdrop` and `clock`. Unknown keys are errors. A palette needs more than a
 surface and a text color in practice: with too few anchors, the derived muted text can fall under
 the contrast Desktop requires, and the checker refuses the look.
 
@@ -102,6 +102,8 @@ the contrast Desktop requires, and the checker refuses the look.
 - `variants`: an ordered list of `{ when, backdrop }`. See below. Example: `"variants": []`.
 - `shader`: `null`, or the name of a shader the mod ships and allows for this look. Example:
   `"shader": null`.
+- `clock` (optional): absent or `null` for no clock, or the name of a clock the mod ships and
+  allows for this look. See [Clocks](#clocks). Example: `"clock": "seven-segment"`.
 
 ## Variants
 
@@ -179,6 +181,31 @@ is:
 `candy-paint` hard-codes Candy Console's geometry, so on another scene its steam would rise from an
 empty spot. A shader open to every look may come in a later format version. Until then, use
 `"shader": null`.
+
+## Clocks
+
+A clock shows the current local time inside a scene. Like a shader, its code lives in the mod, so a
+look names one the mod ships, and the checker allows each clock only for the looks it was made for:
+
+| Clock | Allowed for |
+|---|---|
+| `seven-segment` | `raurfang/breadboard` (and the bundled `breadboard`) |
+
+With `"clock": "seven-segment"`, the mod replaces the mark `/*clock*/` in the scene with a CSS rule
+that lights the segments of the current local time, HH:MM, and redraws it each minute. The scene
+draws every segment and styles it unlit; the mod's rule lights the ones the time needs.
+
+- Every scene the `backdrop` or a variant shows must hold the mark `/*clock*/` exactly once, inside
+  a `<style>` element. A missing or doubled mark, or one outside `<style>`, is an error.
+- Segments are elements with the class `s<position><segment>`: position `0` to `3` for the digits
+  H H M M, segment `a` to `g` as on a seven-segment display (`s0a` is the top bar of the first hour
+  digit). The checker does not require every class, because the mod lights only those it finds, but
+  it warns when a scene has none of `s0a` to `s3g`.
+
+```svg
+<style>/*clock*/ .seg { fill: #2a2f2a }</style>
+<path class="seg s0a" d="M2 0h8v2H2z"/>
+```
 
 ## Check a look locally
 
