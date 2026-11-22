@@ -43,17 +43,21 @@ colors; it is an approximation of the app, not a screenshot.
 
 ## Publishing
 
-The repo is built locally first. To publish it:
+The site is live at https://raurfang.github.io/claude-looks/, and the looks mod uses it as its
+default library (`index.json` at the site root). Every push to `main` publishes it:
+`.github/workflows/pages.yml` runs the tests, builds `_site/` and deploys it to GitHub Pages.
 
-1. Create the public repo `claude-looks` under the personal GitHub account (`raurfang`).
-2. Add it as `origin` and push `main`:
-   `git remote add origin git@github.com:raurfang/claude-looks.git && git push -u origin main`
-3. In the repo's Settings, Pages, set Source to "GitHub Actions".
+The build compares against the live `index.json` and fails when a look's files changed but its
+version did not, so bump the version in `look.json` with every change to a look.
 
-`.github/workflows/pages.yml` then runs on every push to `main`: tests, build, deploy. The build
-compares against the live `index.json` and fails when a look's files changed but its version did
-not, so bump the version in `look.json` with every change to a look. The site is
-served at https://raurfang.github.io/claude-looks/, which the looks mod uses as its default
-library (`index.json` at the site root).
+The `raurfang/*` looks come from the looks mod in `claude-mods`, which is their source. After
+changing one there, copy it here with the mod's sync script, then commit and push:
+
+```
+node plugins/looks/scripts/sync-library.mjs
+```
+
+Run it from the `claude-mods` checkout. The checker goes the other way: this repo's `checker/` is
+the source, and the sync script fails when the mod's vendored copy differs.
 
 Code: MIT. Each look carries its own license in look.json.
