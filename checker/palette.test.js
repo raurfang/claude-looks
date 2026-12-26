@@ -21,8 +21,9 @@ test('colors and contrastCount come from makeColors with the look name as label'
 
 test('no contrast warning when makeColors leaves no lines', () => {
   const look = validLook()
-  // Roles alone on both stock modes leave no contrast lines.
-  look.palette = { roles: { accent: '#d9722b' } }
+  // This role alone on both stock modes leaves no contrast lines. An orange or a blue leaves two:
+  // white text on the accent's hover fill.
+  look.palette = { roles: { accent: '#0f766e' } }
   const result = check(look)
 
   assert.deepEqual(result.errors, [])

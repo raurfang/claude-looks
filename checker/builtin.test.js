@@ -21,14 +21,16 @@ function load(ref) {
 }
 
 // Contrast ceilings carried over from the mod's tests: tuning must not slide back.
+// Measured again with the make-colors.js of Claude Code 2.1.358: the palettes are unchanged, but
+// the app now derives hover fills and borders differently, so most looks count more lines.
 const BUILT_IN = {
-  'raurfang/pixel-almanac': { ceiling: 19, shader: null },
+  'raurfang/pixel-almanac': { ceiling: 23, shader: null },
   'raurfang/night-drive': { ceiling: 18, shader: null },
   'raurfang/night-drive-vector': { ceiling: 18, shader: null },
-  'raurfang/candy-console': { ceiling: 20, shader: 'candy-paint' },
-  'raurfang/night-transit': { ceiling: 16, shader: null },
-  'raurfang/factory-floor': { ceiling: 21, shader: null },
-  'raurfang/datamatics': { ceiling: 18, shader: null },
+  'raurfang/candy-console': { ceiling: 22, shader: 'candy-paint' },
+  'raurfang/night-transit': { ceiling: 19, shader: null },
+  'raurfang/factory-floor': { ceiling: 26, shader: null },
+  'raurfang/datamatics': { ceiling: 16, shader: null },
   'raurfang/breadboard': { ceiling: 18, shader: null },
 }
 
