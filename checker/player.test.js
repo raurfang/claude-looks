@@ -71,3 +71,7 @@ test('more than six refusals are listed as six and a count', () => {
   assert.equal(warnings.length, 1)
   assert.ok(warnings[0].includes('1 more'), warnings[0])
 })
+
+test('a moving scene whose style uses :where() gets no player warning', () => {
+  assert.deepEqual(playerWarnings(withInner(`${MOVING}<style>:where(rect){fill:red}</style>`)).warnings, [])
+})

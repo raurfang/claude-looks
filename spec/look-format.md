@@ -167,7 +167,7 @@ about this, naming what the player refuses. Common ones are `<switch>`, `<feTile
 filters (`<feDiffuseLighting>`, `<feSpecularLighting>` and their lights), `<animateColor>`, a CSS
 function such as `attr()`, an at-rule such as `@font-feature-values`, SMIL on the `style`
 attribute, and `prefers-color-scheme` in any form other than `(prefers-color-scheme: dark)` or
-`(... light)`. The list was read from Claude.app 6.28899.6 and may grow in later versions, so this
+`(... light)`. The list was read from Claude.app 20.3155.1 and may grow in later versions, so this
 is a warning, not an error.
 
 The whole look, `look.json` plus every scene, must stay under 1 MiB (1,048,576 bytes of UTF-8).
