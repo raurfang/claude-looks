@@ -83,7 +83,8 @@ test('the zip holds the look folder under <id>, without screenshots', async t =>
   const out = tempDir(t, 'looks-out-')
   await buildIndex({ root, out, now })
 
-  const zip = join(out, 'looks', 'raurfang', 'night-drive', '1.0.0.zip')
+  const { version } = JSON.parse(readFileSync(join(source, 'look.json'), 'utf8'))
+  const zip = join(out, 'looks', 'raurfang', 'night-drive', `${version}.zip`)
   assert.ok(existsSync(zip))
   const listing = spawnSync('unzip', ['-Z1', zip], { encoding: 'utf8' })
   assert.equal(listing.status, 0, listing.stderr)

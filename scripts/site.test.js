@@ -12,6 +12,7 @@ import { validLook, validScene } from '../checker/fixtures.js'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 const now = new Date('2026-11-21T10:00:00Z')
+const nightDrive = JSON.parse(readFileSync(join(repo, 'looks/raurfang/night-drive/look.json'), 'utf8')).version
 
 function tempDir(t, prefix) {
   const dir = mkdtempSync(join(tmpdir(), prefix))
@@ -74,7 +75,7 @@ test('a look page has install, zip, source, contrast and the approximation note'
   const html = read(out, 'look/raurfang/night-drive/index.html')
 
   assert.match(html, /<button[^>]*data-copy="\/look install raurfang\/night-drive"/)
-  assert.match(html, /href="\.\.\/\.\.\/\.\.\/looks\/raurfang\/night-drive\/1\.0\.0\.zip"/)
+  assert.ok(html.includes(`href="../../../looks/raurfang/night-drive/${nightDrive}.zip"`))
   assert.match(html, /href="https:\/\/github\.com\/raurfang\/claude-looks\/tree\/main\/looks\/raurfang\/night-drive"/)
   assert.match(html, /18 pairs a few hundredths under the bar, none blocks painting/)
   assert.match(html, /This is an approximation of the app, not a screenshot\./)
@@ -95,7 +96,7 @@ test('the mock shows every part once per mode, with the scene behind it', async 
   for (const role of ['accent', 'danger', 'success', 'warning', 'pro']) {
     assert.equal(count(html, `class="pill pill-${role}"`), 2, role)
   }
-  assert.equal(count(html, '<img class="scene" src="../../../looks/raurfang/night-drive/1.0.0/scenes/drive.svg"'), 2)
+  assert.equal(count(html, `<img class="scene" src="../../../looks/raurfang/night-drive/${nightDrive}/scenes/drive.svg"`), 2)
   assert.match(html, /--surface-0: #f0e4ef/)
   assert.match(html, /--surface-0: #140d2b/)
 })
