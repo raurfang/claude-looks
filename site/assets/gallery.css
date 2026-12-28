@@ -659,11 +659,12 @@ h2 {
   overflow-x: auto;
 }
 
-.tk-f {
+.tk-call {
   color: var(--text-pro, var(--text-accent));
 }
 
-.tk-s {
+.tk-quote,
+.tk-string {
   color: var(--text-success, var(--text-secondary));
 }
 

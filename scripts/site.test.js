@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { buildIndex } from './build-index.mjs'
-import { renderSite } from './render-site.mjs'
+import { MOCK_CODE } from './mock-code.mjs'
+import { CODE_THEMES, renderSite } from './render-site.mjs'
 import { anchorColors } from './resolve-colors.mjs'
 import { validLook, validScene } from '../checker/fixtures.js'
 
@@ -99,6 +100,60 @@ test('the mock shows every part once per mode, with the scene behind it', async 
   assert.equal(count(html, `<img class="scene" src="../../../looks/raurfang/night-drive/${nightDrive}/scenes/drive.svg"`), 2)
   assert.match(html, /--surface-0: #f0e4ef/)
   assert.match(html, /--surface-0: #140d2b/)
+})
+
+// The code block of one mode's mock.
+function codeBlock(html, mode) {
+  const mock = html.slice(html.indexOf(`data-mode="${mode}"`))
+  const start = mock.indexOf('<pre class="code"')
+  return mock.slice(start, mock.indexOf('</pre>', start))
+}
+
+test("the mock's code block wears the look's code theme in each mode", async t => {
+  const html = read(await realSite(t), 'look/raurfang/candy-console/index.html')
+  const dark = codeBlock(html, 'dark')
+  const light = codeBlock(html, 'light')
+
+  assert.match(dark, /^<pre class="code" style="background: #272822">/, 'monokai')
+  assert.match(dark, /<span class="tk-call" style="color: #a6e22e">inRange<\/span>/)
+  assert.match(dark, /<span class="tk-arrow" style="color: #66d9ef; font-style: italic">=&gt;<\/span>/)
+  assert.match(light, /^<pre class="code" style="background: #ffffff">/, 'github-light-high-contrast')
+  assert.match(light, /<span class="tk-call" style="color: #622cbc">inRange<\/span>/)
+  assert.equal(dark.replace(/<[^>]*>/g, ''), light.replace(/<[^>]*>/g, ''))
+})
+
+test("a code theme the gallery cannot paint leaves the look's own colors", async t => {
+  const withTheme = (id, codeTheme) => {
+    const look = { ...validLook(), id }
+    return { look: { ...look, palette: { ...look.palette, ...(codeTheme && { codeTheme }) } } }
+  }
+  const root = fixtureRoot(t, [
+    withTheme('no-theme'),
+    withTheme('unknown', { dark: 'no-such-theme' }),
+    withTheme('inherited', { dark: 'constructor' }),
+    withTheme('wrong-mode', { dark: 'github-light' }),
+    withTheme('app-only', { dark: 'claude-dark' }),
+  ])
+  const out = tempDir(t, 'site-out-')
+  await buildIndex({ root, out, now })
+
+  const plain = codeBlock(read(out, 'look/tester/no-theme/index.html'), 'dark')
+  assert.match(plain, /^<pre class="code"><code><span class="tk-call">test<\/span>/)
+  for (const id of ['unknown', 'inherited', 'wrong-mode', 'app-only']) {
+    assert.equal(codeBlock(read(out, `look/tester/${id}/index.html`), 'dark'), plain, id)
+  }
+})
+
+test('every code theme colors every kind of token in the mock', () => {
+  const kinds = [...new Set(MOCK_CODE.flat().map(([kind]) => kind).filter(Boolean))].sort()
+  for (const [name, theme] of Object.entries(CODE_THEMES)) {
+    assert.match(theme.mode, /^(light|dark)$/, name)
+    assert.match(theme.background, /^#[0-9a-f]{3,8}$/, name)
+    assert.deepEqual(Object.keys(theme.tokens).sort(), kinds, name)
+    for (const [kind, { color }] of Object.entries(theme.tokens)) {
+      assert.match(color, /^#[0-9a-f]{3,8}$/, `${name} ${kind}`)
+    }
+  }
 })
 
 test('a dark-only look has one mock and a no-scene look has no thumbnail or scene', async t => {

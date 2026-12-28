@@ -41,6 +41,11 @@ python3 -m http.server -d _site 8000
 Then open http://localhost:8000/. The look pages paint a mock transcript with the look's resolved
 colors; it is an approximation of the app, not a screenshot.
 
+The mock's code block wears the look's `codeTheme`. Its colors come from `scripts/code-themes.json`,
+which `scripts/build-code-themes.mjs` writes with shiki, the highlighter the app uses. The `claude-*`,
+`pierre-*` and `vscode-*` themes are not in shiki, so a look that names one of them, or none, gets a
+code block in the look's own colors.
+
 ## Publishing
 
 The site is live at https://raurfang.github.io/claude-looks/, and the looks mod uses it as its

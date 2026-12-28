@@ -6,11 +6,14 @@
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
+import { MOCK_CODE } from './mock-code.mjs'
 import { ROLES } from './swatches.mjs'
 
 const SITE = new URL('../site/', import.meta.url)
 const REPO_URL = 'https://github.com/raurfang/claude-looks'
 const MODE_LABEL = { light: 'Light', dark: 'Dark' }
+// The colors each code theme gives the mock's code block; build-code-themes.mjs writes it.
+export const CODE_THEMES = JSON.parse(readFileSync(new URL('code-themes.json', import.meta.url), 'utf8'))
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
@@ -116,6 +119,24 @@ function styleTokens(tokens) {
 
 const arrow = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
+// The mock's code block. As in the app, a named code theme brings its own background and colors, and
+// a name the app does not know, or one made for the other mode, changes nothing.
+function codeBlock(mode, look) {
+  const name = look.palette.codeTheme?.[mode]
+  const known = typeof name === 'string' && Object.hasOwn(CODE_THEMES, name) ? CODE_THEMES[name] : undefined
+  const theme = known?.mode === mode ? known : undefined
+  const paint = ({ color, italic, bold }) => [`color: ${color}`, italic && 'font-style: italic', bold && 'font-weight: bold'].filter(Boolean).join('; ')
+  const token = ([kind, text]) => {
+    if (!kind) {
+      return escapeHtml(text)
+    }
+    return `<span class="tk-${kind}"${theme ? ` style="${paint(theme.tokens[kind])}"` : ''}>${escapeHtml(text)}</span>`
+  }
+  const lines = MOCK_CODE.map(line => line.map(token).join(''))
+
+  return `<pre class="code"${theme ? ` style="background: ${theme.background}"` : ''}><code>${lines.join('\n')}</code></pre>`
+}
+
 function mock(mode, tokens, look, ref) {
   const scene = backdropScene(look)
   const ground = look.backdrop?.color
@@ -141,10 +162,7 @@ function mock(mode, tokens, look, ref) {
       </div>
       <div class="tool"><span class="tool-dot tool-ok"></span><span class="tool-name">Bash</span><span class="tool-arg">npm test</span><span class="tool-meta tool-pass">24 passed</span></div>
       <div class="prose"><p>Fixed. A wrapped range now matches on both sides of the new year, and this test covers it:</p></div>
-<pre class="code"><code><span class="tk-f">test</span>(<span class="tk-s">'a range can wrap the year end'</span>, () =&gt; {
-  assert.<span class="tk-f">ok</span>(<span class="tk-f">inRange</span>(<span class="tk-s">'12-31'</span>, <span class="tk-s">'12-24..01-02'</span>))
-  assert.<span class="tk-f">ok</span>(<span class="tk-f">inRange</span>(<span class="tk-s">'01-01'</span>, <span class="tk-s">'12-24..01-02'</span>))
-})</code></pre>
+${codeBlock(mode, look)}
       <div class="pills" aria-label="Role colors">${pills}</div>
     </div>
     <div class="composer"><span class="composer-text">Reply to Claude</span><span class="send">${arrow}</span></div>
