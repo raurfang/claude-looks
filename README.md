@@ -41,6 +41,11 @@ python3 -m http.server -d _site 8000
 Then open http://localhost:8000/. The look pages paint a mock transcript with the look's resolved
 colors; it is an approximation of the app, not a screenshot.
 
+A look page also shows `screenshots/preview-light.png` and `preview-dark.png`: the app's window drawn
+from the look's files, labelled as drawn. For the `raurfang/*` looks, `tools/preview/build.mjs` in
+`claude-mods` draws them; run it after a look, its message style or its code theme changes. They are
+not part of a look, so they need no new version.
+
 The mock's code block wears the look's `codeTheme`. Its colors come from `scripts/code-themes.json`,
 which `scripts/build-code-themes.mjs` writes with shiki, the highlighter the app uses. The `claude-*`,
 `pierre-*` and `vscode-*` themes are not in shiki, so a look that names one of them, or none, gets a

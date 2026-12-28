@@ -176,6 +176,35 @@ test('a dark-only look has one mock and a no-scene look has no thumbnail or scen
   assert.doesNotMatch(stillCard.slice(0, stillCard.indexOf('</li>')), /<img/)
 })
 
+test('window previews are shown as drawn, apart from screenshots', async t => {
+  const root = fixtureRoot(t, [
+    { look: { ...validLook(), id: 'both' }, files: { 'scenes/main.svg': validScene(), 'screenshots/preview-dark.png': 'png', 'screenshots/desk.png': 'png' } },
+    { look: { ...validLook(), id: 'none' } },
+  ])
+  const out = tempDir(t, 'site-out-')
+  await buildIndex({ root, out, now })
+
+  const html = read(out, 'look/tester/both/index.html')
+  const windows = html.slice(html.indexOf('<section class="windows"'), html.indexOf('<section class="screenshots"'))
+  assert.match(windows, /<img src="preview-dark\.png" alt="Test Look in dark mode, drawn/)
+  assert.match(windows, /Not screenshots of the app\./)
+  assert.doesNotMatch(windows, /preview-light|desk\.png|looks mod/)
+  assert.match(read(await realSite(t), 'look/raurfang/breadboard/index.html'), /comes with the looks mod's own copy, <code>\/look breadboard<\/code>/)
+  assert.match(html, /<section class="screenshots"[^>]*><img src="desk\.png"/)
+  assert.equal(count(html, 'Screenshot of Test Look'), 1)
+  assert.ok(existsSync(join(out, 'look/tester/both/preview-dark.png')))
+  assert.doesNotMatch(read(out, 'look/tester/none/index.html'), /class="windows"/)
+})
+
+test('every raurfang look has a window preview for each of its modes', async t => {
+  const out = await realSite(t)
+  for (const { ref, modes } of JSON.parse(read(out, 'index.json')).looks.filter(look => look.ref.startsWith('raurfang/'))) {
+    for (const mode of modes) {
+      assert.ok(existsSync(join(out, 'look', ref, `preview-${mode}.png`)), `${ref} ${mode}`)
+    }
+  }
+})
+
 test('screenshots are copied and shown above the mock', async t => {
   const shots = { ...validLook(), id: 'shots' }
   const plain = { ...validLook(), id: 'plain' }

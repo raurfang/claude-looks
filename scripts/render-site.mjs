@@ -200,6 +200,28 @@ function sceneList(entry, look) {
   return `<section class="scenes" aria-labelledby="scenes-title"><h2 id="scenes-title">Scenes</h2><div class="scene-grid">${figures.join('')}</div></section>`
 }
 
+// preview-light.png and preview-dark.png are drawn from the look's files, so the page never calls
+// them screenshots.
+const previewMode = name => name.match(/^preview-(light|dark)\.png$/)?.[1]
+
+function windowPreviews(look, names) {
+  const modes = ['light', 'dark'].filter(mode => names.includes(`preview-${mode}.png`))
+  if (modes.length === 0) {
+    return ''
+  }
+  const figures = modes.map(mode => `<figure>
+  <a href="preview-${mode}.png"><img src="preview-${mode}.png" alt="${escapeHtml(`${look.name} in ${mode} mode, drawn: a conversation with a code block over the look's backdrop`)}" width="1800" height="1200" loading="lazy"></a>
+  <figcaption>${MODE_LABEL[mode]}</figcaption>
+</figure>`)
+  // The mod styles messages for its bundled looks alone, by an id with no author.
+  const styled = look.author === 'raurfang'
+    ? ` The shape of the messages and tool rows comes with the looks mod's own copy, <code>/look ${escapeHtml(look.id)}</code>; a copy installed from this library keeps the app's.`
+    : ''
+  return `<section class="windows" aria-labelledby="windows-title"><h2 id="windows-title">In a window</h2>
+  <p class="note">Drawn from the look's files. Not screenshots of the app.${styled}</p>
+  <div class="window-grid">${figures.join('')}</div></section>`
+}
+
 function screenshotBlock(look, names) {
   if (names.length === 0) {
     return ''
@@ -233,7 +255,8 @@ function lookPage(entry, { look, colors, contrastCount }, screenshots) {
     contrast: contrastLine(contrastCount),
     note: `This is an approximation of the app, not a screenshot.${anchorsNote}`,
     tags: tagList(entry.tags),
-    screenshots: screenshotBlock(look, screenshots),
+    windows: windowPreviews(look, screenshots),
+    screenshots: screenshotBlock(look, screenshots.filter(name => !previewMode(name))),
     mocks,
     scenes: sceneList(entry, look),
   })

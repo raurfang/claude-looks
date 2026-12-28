@@ -445,11 +445,38 @@ h2 {
   box-shadow: 0 0 0 1px var(--line);
 }
 
+.windows,
 .preview {
   margin-top: 3rem;
 }
 
+.window-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 1.5rem;
+}
+
+.window-grid figure {
+  margin: 0;
+}
+
+.window-grid img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.window-grid figcaption {
+  margin-top: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .preview h2,
+.windows h2,
 .scenes h2 {
   margin: 0 0 0.5rem;
   font-size: 1.5rem;
