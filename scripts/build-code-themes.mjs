@@ -1,4 +1,4 @@
-// Writes code-themes.json: the colors each code theme gives the mock's code block (mock-code.mjs).
+// Writes code-themes.json: the colors each code theme gives the mock's code (mock-code.mjs).
 // The Claude app colors code with shiki and its bundled themes, so shiki colors the mock here.
 //
 //   node scripts/build-code-themes.mjs <folder whose node_modules holds shiki>
@@ -12,7 +12,7 @@ import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { MOCK_CODE } from './mock-code.mjs'
+import { MOCK_CODE, MOCK_DIFF } from './mock-code.mjs'
 
 // The names the app offers for a look's codeTheme, minus the six above.
 const NAMES = [
@@ -30,7 +30,8 @@ if (!folder) {
 }
 const { bundledThemes, codeToTokensBase } = await import(pathToFileURL(createRequire(join(resolve(folder), 'package.json')).resolve('shiki')))
 
-const code = MOCK_CODE.map(line => line.map(([, text]) => text).join('')).join('\n')
+const MOCK_LINES = [...MOCK_CODE, ...MOCK_DIFF.map(([, , line]) => line)]
+const code = MOCK_LINES.map(line => line.map(([, text]) => text).join('')).join('\n')
 
 // One color per character, so a token of the mock may span several of shiki's or part of one.
 function colorsOf(line) {
@@ -42,7 +43,7 @@ for (const name of NAMES) {
   const { type, colors } = (await bundledThemes[name]()).default
   const lines = await codeToTokensBase(code, { lang: 'javascript', theme: name })
   const tokens = {}
-  MOCK_CODE.forEach((line, row) => {
+  MOCK_LINES.forEach((line, row) => {
     const painted = colorsOf(lines[row])
     let at = 0
     for (const [kind, text] of line) {

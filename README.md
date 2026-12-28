@@ -46,10 +46,11 @@ from the look's files, labelled as drawn. For the `raurfang/*` looks, `tools/pre
 `claude-mods` draws them; run it after a look, its message style or its code theme changes. They are
 not part of a look, so they need no new version.
 
-The mock's code block wears the look's `codeTheme`. Its colors come from `scripts/code-themes.json`,
+The mock's code block and file diff wear the look's `codeTheme`; the diff keeps the look's background and
+row tints, as in the app. The colors come from `scripts/code-themes.json`,
 which `scripts/build-code-themes.mjs` writes with shiki, the highlighter the app uses. The `claude-*`,
-`pierre-*` and `vscode-*` themes are not in shiki, so a look that names one of them, or none, gets a
-code block in the look's own colors.
+`pierre-*` and `vscode-*` themes are not in shiki, so a look that names one of them, or none, gets
+code in the look's own colors.
 
 ## Publishing
 

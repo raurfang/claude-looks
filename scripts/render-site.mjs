@@ -6,7 +6,7 @@
 import { copyFileSync, cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
-import { MOCK_CODE } from './mock-code.mjs'
+import { MOCK_CODE, MOCK_DIFF } from './mock-code.mjs'
 import { ROLES } from './swatches.mjs'
 
 const SITE = new URL('../site/', import.meta.url)
@@ -119,22 +119,38 @@ function styleTokens(tokens) {
 
 const arrow = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
-// The mock's code block. As in the app, a named code theme brings its own background and colors, and
-// a name the app does not know, or one made for the other mode, changes nothing.
-function codeBlock(mode, look) {
+// The code theme a look names for a mode. As in the app, a name it does not know, or one made for the
+// other mode, changes nothing.
+function codeTheme(mode, look) {
   const name = look.palette.codeTheme?.[mode]
   const known = typeof name === 'string' && Object.hasOwn(CODE_THEMES, name) ? CODE_THEMES[name] : undefined
-  const theme = known?.mode === mode ? known : undefined
+  return known?.mode === mode ? known : undefined
+}
+
+function codeLine(line, theme) {
   const paint = ({ color, italic, bold }) => [`color: ${color}`, italic && 'font-style: italic', bold && 'font-weight: bold'].filter(Boolean).join('; ')
-  const token = ([kind, text]) => {
+  return line.map(([kind, text]) => {
     if (!kind) {
       return escapeHtml(text)
     }
     return `<span class="tk-${kind}"${theme ? ` style="${paint(theme.tokens[kind])}"` : ''}>${escapeHtml(text)}</span>`
-  }
-  const lines = MOCK_CODE.map(line => line.map(token).join(''))
+  }).join('')
+}
+
+// A named code theme brings its own background to a code block.
+function codeBlock(mode, look) {
+  const theme = codeTheme(mode, look)
+  const lines = MOCK_CODE.map(line => codeLine(line, theme))
 
   return `<pre class="code"${theme ? ` style="background: ${theme.background}"` : ''}><code>${lines.join('\n')}</code></pre>`
+}
+
+// A file diff takes the theme's code colors alone: its background and row tints stay the look's.
+function diffRows(mode, look) {
+  const theme = codeTheme(mode, look)
+  const rowClass = { ' ': 'row', '-': 'row del', '+': 'row add' }
+
+  return MOCK_DIFF.map(([number, sign, line]) => `<span class="${rowClass[sign]}"><span class="ln">${number}</span><span class="sign">${sign}</span>${codeLine(line, theme)}</span>`).join('')
 }
 
 function mock(mode, tokens, look, ref) {
@@ -158,7 +174,7 @@ function mock(mode, tokens, look, ref) {
       <div class="tool"><span class="tool-dot tool-ok"></span><span class="tool-name">Read</span><span class="tool-arg">src/dates.js</span><span class="tool-meta">58 lines</span></div>
       <div class="diff">
         <div class="diff-head"><span class="tool-arg">src/dates.js</span><span class="diff-add">+2</span><span class="diff-del">-1</span></div>
-<pre><span class="row"><span class="ln">17</span><span class="sign"> </span>  const [a, b] = range.split('..')</span><span class="row del"><span class="ln">18</span><span class="sign">-</span>  return day &gt;= a &amp;&amp; day &lt;= b</span><span class="row add"><span class="ln">18</span><span class="sign">+</span>  if (a &lt;= b) return day &gt;= a &amp;&amp; day &lt;= b</span><span class="row add"><span class="ln">19</span><span class="sign">+</span>  return day &gt;= a || day &lt;= b</span></pre>
+<pre>${diffRows(mode, look)}</pre>
       </div>
       <div class="tool"><span class="tool-dot tool-ok"></span><span class="tool-name">Bash</span><span class="tool-arg">npm test</span><span class="tool-meta tool-pass">24 passed</span></div>
       <div class="prose"><p>Fixed. A wrapped range now matches on both sides of the new year, and this test covers it:</p></div>

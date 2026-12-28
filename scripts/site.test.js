@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { buildIndex } from './build-index.mjs'
-import { MOCK_CODE } from './mock-code.mjs'
+import { MOCK_CODE, MOCK_DIFF } from './mock-code.mjs'
 import { CODE_THEMES, renderSite } from './render-site.mjs'
 import { anchorColors } from './resolve-colors.mjs'
 import { validLook, validScene } from '../checker/fixtures.js'
@@ -109,6 +109,24 @@ function codeBlock(html, mode) {
   return mock.slice(start, mock.indexOf('</pre>', start))
 }
 
+// The rows of one mode's file diff.
+function diffBlock(html, mode) {
+  const mock = html.slice(html.indexOf(`data-mode="${mode}"`))
+  const start = mock.indexOf('<pre>', mock.indexOf('class="diff"'))
+  return mock.slice(start, mock.indexOf('</pre>', start))
+}
+
+test("the mock's file diff takes the theme's code colors and keeps the look's background", async t => {
+  const html = read(await realSite(t), 'look/raurfang/candy-console/index.html')
+  const dark = diffBlock(html, 'dark')
+
+  assert.match(dark, /<span class="tk-keyword" style="color: #f92672">return<\/span>/, 'monokai')
+  assert.doesNotMatch(dark, /background/)
+  assert.equal(count(dark, 'class="row add"'), 2)
+  assert.equal(count(dark, 'class="row del"'), 1)
+  assert.match(dark.replace(/<[^>]*>/g, ''), /^17   const \[a, b\] = range\.split\('\.\.'\)18-  return day &gt;= a &amp;&amp; day &lt;= b18\+  if \(a &lt;= b\) return/)
+})
+
 test("the mock's code block wears the look's code theme in each mode", async t => {
   const html = read(await realSite(t), 'look/raurfang/candy-console/index.html')
   const dark = codeBlock(html, 'dark')
@@ -139,13 +157,14 @@ test("a code theme the gallery cannot paint leaves the look's own colors", async
 
   const plain = codeBlock(read(out, 'look/tester/no-theme/index.html'), 'dark')
   assert.match(plain, /^<pre class="code"><code><span class="tk-call">test<\/span>/)
+  assert.doesNotMatch(diffBlock(read(out, 'look/tester/no-theme/index.html'), 'dark'), /style=/)
   for (const id of ['unknown', 'inherited', 'wrong-mode', 'app-only']) {
     assert.equal(codeBlock(read(out, `look/tester/${id}/index.html`), 'dark'), plain, id)
   }
 })
 
 test('every code theme colors every kind of token in the mock', () => {
-  const kinds = [...new Set(MOCK_CODE.flat().map(([kind]) => kind).filter(Boolean))].sort()
+  const kinds = [...new Set([...MOCK_CODE, ...MOCK_DIFF.map(([, , line]) => line)].flat().map(([kind]) => kind).filter(Boolean))].sort()
   for (const [name, theme] of Object.entries(CODE_THEMES)) {
     assert.match(theme.mode, /^(light|dark)$/, name)
     assert.match(theme.background, /^#[0-9a-f]{3,8}$/, name)
