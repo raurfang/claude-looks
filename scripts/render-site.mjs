@@ -1,5 +1,5 @@
 // Renders the static gallery into the output folder: index.html, look/<author>/<id>/index.html,
-// each look's screenshots, and assets/. Every look text is escaped; nothing from a look reaches
+// each look's screenshots, sidekick/ (the page about the mascot), and assets/. Every look text is escaped; nothing from a look reaches
 // the page as markup. Scenes are shown through <img>, never inlined: a scene's <style> is global
 // once inlined, and its prefers-color-scheme rules would follow the page instead of each mock.
 
@@ -11,6 +11,21 @@ import { ROLES } from './swatches.mjs'
 
 const SITE = new URL('../site/', import.meta.url)
 const REPO_URL = 'https://github.com/raurfang/claude-looks'
+const MODS = 'raurfang/claude-mods'
+// Who stands on which look. tools/preview/sidekick.mjs in claude-mods writes it with the sprites.
+export const CAST = JSON.parse(readFileSync(new URL('sidekick/cast.json', SITE), 'utf8'))
+// What each mood of the cast stands for, in the page's order.
+const MOODS = [
+  ['asleep', 'Idle', 'Claude is done, so it naps.'],
+  ['drowsy', 'Low effort', 'Claude works at low effort: a slow sway, half asleep.'],
+  ['hop', 'Medium effort', 'Claude works at medium effort: it hops.'],
+  ['bounce', 'High effort', 'Claude works at high effort: it bounces.'],
+  ['lantern', 'Extra high effort', 'Claude works at extra high or max effort: it floats with a lantern.'],
+  ['cheer', 'Tests pass', 'Claude ran the tests and they passed.'],
+  ['sad', 'Tests fail', 'Claude ran the tests and some failed.'],
+  ['call', 'Waiting for you', 'Claude waits for your answer or a permission, so it hops and waves.'],
+]
+const FIRST_MOOD = 'hop'
 const MODE_LABEL = { light: 'Light', dark: 'Dark' }
 // The colors each code theme gives the mock's code block; build-code-themes.mjs writes it.
 export const CODE_THEMES = JSON.parse(readFileSync(new URL('code-themes.json', import.meta.url), 'utf8'))
@@ -278,6 +293,76 @@ function lookPage(entry, { look, colors, contrastCount }, screenshots) {
   })
 }
 
+const sentence = text => text.charAt(0).toUpperCase() + text.slice(1)
+const withoutArticle = name => sentence(name.replace(/^an? /, ''))
+
+// A sprite of the cast. The sheet's frames stand side by side and CSS steps through them; the script
+// swaps the sheet for another mood's. Its address is no custom property: the stylesheet would read
+// that from its own folder. `delay` keeps the cast out of step.
+function pet(id, prefix, delay) {
+  const { frames, fps } = CAST.moods[FIRST_MOOD]
+  return `<span class="pet" data-pet="${id}" style="background-image: url('${prefix}${id}-${FIRST_MOOD}.png'); --frames: ${frames}; --seconds: ${(frames / fps).toFixed(3)}s; --delay: -${(delay * 0.37).toFixed(2)}s"></span>`
+}
+
+function castCard({ id, name, lookIds }, i, index, looks) {
+  const entries = lookIds.map(look => index.looks.find(entry => entry.ref === `raurfang/${look}`)).filter(Boolean)
+  if (entries.length === 0) {
+    return ''
+  }
+  const [entry] = entries
+  const { look } = looks[entry.ref]
+  const scene = backdropScene(look)
+  const links = entries.map(({ ref, name: lookName }) => `<a href="../look/${escapeHtml(ref)}/">${escapeHtml(lookName)}</a>`)
+
+  return `<li class="cast-card">
+  <div class="thumb" style="${thumbStyle(entry)}">${scene ? `<img src="${escapeHtml(sceneSrc('../', entry.ref, look, scene))}" alt="" loading="lazy">` : ''}${pet(id, '', i)}</div>
+  <h3>${escapeHtml(withoutArticle(name))}</h3>
+  <p>on ${links.join(' and ')}</p>
+</li>`
+}
+
+function moodPicker() {
+  const chips = MOODS.map(([mood, label, text]) => {
+    const { frames, fps } = CAST.moods[mood]
+    return `<label class="chip"><input type="radio" name="mood" value="${mood}" data-frames="${frames}" data-seconds="${(frames / fps).toFixed(3)}" data-text="${escapeHtml(text)}"${mood === FIRST_MOOD ? ' checked' : ''}> ${escapeHtml(label)}</label>`
+  })
+  return `<fieldset class="moods" hidden><legend>What is Claude doing?</legend><div class="chips">${chips.join('')}</div>
+    <p class="mood-text" aria-live="polite">${escapeHtml(MOODS.find(([mood]) => mood === FIRST_MOOD)[2])}</p></fieldset>`
+}
+
+function sidekickPage(index, looks) {
+  // A bundled look that no character is drawn for shows the mushroom, like any look from elsewhere.
+  const taken = new Set(CAST.characters.flatMap(character => character.looks))
+  const plain = index.looks.filter(({ ref }) => ref.startsWith('raurfang/') && !taken.has(ref.slice('raurfang/'.length)))
+  const cast = [
+    ...CAST.characters.map(({ id, name, looks: lookIds }) => ({ id, name, lookIds })),
+    ...plain.map(({ ref }) => ({ id: 'fly-agaric', name: 'a mushroom', lookIds: [ref.slice('raurfang/'.length)] })),
+  ]
+  const mushrooms = CAST.mushrooms.map(({ id, name, model }, i) => `<li class="mushroom">
+  ${pet(id, '', i)}
+  <h3>${escapeHtml(withoutArticle(name))}</h3>
+  <p>${escapeHtml(model ?? 'Any other model')}</p>
+</li>`)
+  const names = plain.map(({ name }) => name)
+
+  return fill(template('sidekick.template.html'), {
+    install: `/plugin install sidekick --marketplace ${MODS}`,
+    installLooks: `/plugin install looks --marketplace ${MODS}`,
+    mods: `https://github.com/${MODS}`,
+    version: CAST.version,
+    moods: moodPicker(),
+    characters: cast.map((who, i) => castCard(who, i, index, looks)).join('\n'),
+    mushrooms: mushrooms.join('\n'),
+    mushroomNote: `${names.length ? `${names.join(' and ')} and every look` : 'Every look'} without a character of its own ${names.length ? 'show' : 'shows'} a mushroom.`,
+  })
+}
+
+// The way from the index to the mascot's page.
+function sidekickLink() {
+  const pets = ['robot', 'cup', 'fox'].map((id, i) => pet(id, 'sidekick/', i))
+  return `<a class="sidekick-link" href="sidekick/"><span class="sidekick-pets" aria-hidden="true">${pets.join('')}</span><span><strong>Meet Sidekick</strong>A pixel mascot that changes with the look.</span></a>`
+}
+
 // out: the output folder. index: the built index.json. looks: ref -> { look, scenes, colors,
 // contrastCount, screenshots } where colors is resolveColors' result and screenshots the source
 // paths of the look's screenshots/*.png.
@@ -291,8 +376,12 @@ export async function renderSite({ out, index, looks }) {
     generated,
     repo: REPO_URL,
     filters: filters(index),
+    sidekick: sidekickLink(),
     cards,
   }))
+
+  cpSync(new URL('sidekick/', SITE), join(out, 'sidekick'), { recursive: true, filter: path => !path.endsWith('.json') })
+  writeFileSync(join(out, 'sidekick', 'index.html'), sidekickPage(index, looks))
 
   for (const entry of index.looks) {
     const data = looks[entry.ref]

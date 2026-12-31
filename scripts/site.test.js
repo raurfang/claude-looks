@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 import { buildIndex } from './build-index.mjs'
 import { MOCK_CODE, MOCK_DIFF } from './mock-code.mjs'
-import { CODE_THEMES, renderSite } from './render-site.mjs'
+import { CAST, CODE_THEMES, renderSite } from './render-site.mjs'
 import { anchorColors } from './resolve-colors.mjs'
 import { validLook, validScene } from '../checker/fixtures.js'
 
@@ -270,4 +270,51 @@ test('colors from anchors only say so on the page', async t => {
 
   assert.match(html, /Colors shown from the look's anchors and roles only\./)
   assert.match(html, /No contrast lines under the bar/)
+})
+
+test("Sidekick's page shows every character on its look, with every sheet it can ask for", async t => {
+  const out = await realSite(t)
+  const html = read(out, 'sidekick/index.html')
+  const { looks } = JSON.parse(read(out, 'index.json'))
+
+  for (const { id, looks: ids } of CAST.characters) {
+    assert.match(html, new RegExp(`data-pet="${id}"`), id)
+    for (const look of ids) {
+      assert.ok(looks.some(({ ref }) => ref === `raurfang/${look}`), `${look} is in the library`)
+    }
+  }
+  for (const { ref } of looks.filter(look => look.ref.startsWith('raurfang/'))) {
+    assert.equal(count(html, `href="../look/${ref}/"`), 1, `${ref} is linked once`)
+  }
+  for (const { model } of CAST.mushrooms) {
+    assert.ok(html.includes(`<p>${model ?? 'Any other model'}</p>`), model)
+  }
+  const pets = [...new Set([...html.matchAll(/data-pet="([\w-]+)"/g)].map(match => match[1]))]
+  const moods = [...html.matchAll(/name="mood" value="([\w-]+)" data-frames="(\d+)"/g)]
+  assert.equal(moods.length, Object.keys(CAST.moods).length)
+  for (const pet of pets) {
+    for (const [, mood, frames] of moods) {
+      // A PNG's header holds its width at byte 16 and its height at byte 20.
+      const png = readFileSync(join(out, 'sidekick', `${pet}-${mood}.png`))
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [96 * frames, 128], `${pet} ${mood}`)
+    }
+  }
+  // Read from the page's folder: in a custom property it would be read from the stylesheet's.
+  for (const page of ['sidekick/index.html', 'index.html']) {
+    const sheets = [...read(out, page).matchAll(/data-pet="[\w-]+" style="background-image: url\('([^']+)'\)/g)].map(match => match[1])
+    assert.equal(sheets.length, count(read(out, page), 'data-pet='), page)
+    for (const sheet of sheets) assert.ok(existsSync(join(out, page, '..', sheet)), `${page} ${sheet}`)
+  }
+  assert.equal(existsSync(join(out, 'sidekick', 'cast.json')), false)
+  assert.match(read(out, 'index.html'), /<a class="sidekick-link" href="sidekick\/">/)
+})
+
+test('a library without the looks of a character leaves that character out', async t => {
+  const root = fixtureRoot(t, [{ look: validLook() }])
+  const out = tempDir(t, 'site-out-')
+  await buildIndex({ root, out, now })
+  const html = read(out, 'sidekick/index.html')
+
+  assert.equal(count(html, 'class="cast-card"'), 0)
+  assert.match(html, /Every look without a character of its own shows a mushroom\./)
 })

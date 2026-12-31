@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Sidekick - Looks for Claude Code</title>
+<meta name="description" content="A pixel mascot for Claude Code that changes with the look: a robot on Factory Floor, a fox on Pixel Almanac, a mushroom where the look has no character.">
+<link rel="stylesheet" href="../assets/gallery.css">
+</head>
+<body>
+<nav class="wrap crumbs"><a href="../">All looks</a></nav>
+<header class="look-head wrap">
+  <h1>Sidekick</h1>
+  <p class="lede">A pixel mascot that lives beside Claude Code's message box and changes with the look. It works when Claude works, naps when Claude is done, and waves when Claude needs you.</p>
+</header>
+<main class="wrap" data-cast>
+  <section class="install" aria-label="Install">
+    <div class="install-line">
+      <code class="install-command">{{install}}</code>
+      <button type="button" class="copy" data-copy="{{install}}" hidden>Copy</button>
+    </div>
+    <p class="install-help">Paste the command into Claude Code in a terminal. The characters need the looks mod too: <code>{{installLooks}}</code>. Without it Sidekick is a mushroom. Both mods are in <a href="{{mods}}">raurfang/claude-mods</a>.</p>
+    <p class="copy-status visually-hidden" aria-live="polite"></p>
+  </section>
+  {{{moods}}}
+  <section class="cast" aria-labelledby="cast-title">
+    <h2 id="cast-title">One for each look</h2>
+    <p class="note">Each stands here on the scene of its look. In the app it stands beside the message box.</p>
+    <ul class="cast-grid">
+{{{characters}}}
+    </ul>
+  </section>
+  <section class="cast" aria-labelledby="mushrooms-title">
+    <h2 id="mushrooms-title">And the mushrooms</h2>
+    <p class="note">{{mushroomNote}} The model picks which one. <code>/sidekick random</code> picks one at random for each session instead.</p>
+    <ul class="mushroom-grid">
+{{{mushrooms}}}
+    </ul>
+  </section>
+  <section class="cast" aria-labelledby="commands-title">
+    <h2 id="commands-title">Say it to Claude</h2>
+    <dl class="commands">
+      <div><dt><code>/sidekick</code></dt><dd>Shows or hides the mascot.</dd></div>
+      <div><dt><code>/sidekick look</code></dt><dd>Switches between the look's character and always a mushroom.</dd></div>
+      <div><dt><code>/sidekick left</code></dt><dd>Stands it left of the message box; <code>right</code> and <code>band</code> move it too.</dd></div>
+      <div><dt><code>/sidekick fight</code></dt><dd>Plays a sample boss fight. In a real one, code review findings are the monsters and Claude's edits knock them out.</dd></div>
+    </dl>
+    <p class="note">Click it for hearts. After 10 pets it wears a bow, after 50 rubber boots and after 100 a crown.</p>
+  </section>
+</main>
+<footer class="site-foot wrap">
+  <p><a href="../">All looks</a></p>
+  <p class="muted">Drawn from the sprites of Sidekick {{version}}.</p>
+</footer>
+<script src="../assets/gallery.js" defer></script>
+</body>
+</html>

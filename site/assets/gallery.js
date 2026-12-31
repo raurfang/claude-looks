@@ -1,4 +1,5 @@
-// Gallery script: the index filters (tag, mode, has scene) and the install copy button.
+// Gallery script: the index filters (tag, mode, has scene), the moods on Sidekick's page and the
+// install copy button.
 // Everything else works without it: the HTML holds every card and every command.
 
 const filters = document.querySelector('.filters')
@@ -43,6 +44,33 @@ if (filters) {
   })
   filters.hidden = false
   apply()
+}
+
+const moods = document.querySelector('.moods')
+
+if (moods) {
+  const text = moods.querySelector('.mood-text')
+  const pets = [...document.querySelectorAll('[data-pet]')]
+  let wanted
+
+  moods.addEventListener('change', async event => {
+    const { value: mood, dataset } = event.target
+    wanted = mood
+    text.textContent = dataset.text
+    // Each sheet loads before its mascot changes, so none blinks away in between.
+    await Promise.all(pets.map(async pet => {
+      const sheet = new Image()
+      sheet.src = `${pet.dataset.pet}-${mood}.png`
+      await sheet.decode().catch(() => {})
+      if (wanted !== mood) return
+      pet.style.backgroundImage = `url('${sheet.src}')`
+      pet.style.setProperty('--frames', dataset.frames)
+      pet.style.setProperty('--seconds', `${dataset.seconds}s`)
+    }))
+  })
+  // A browser may keep another choice over a reload than the one the page was drawn with.
+  moods.querySelector('input[checked]').checked = true
+  moods.hidden = false
 }
 
 async function copyText(text) {

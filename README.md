@@ -46,6 +46,10 @@ from the look's files, labelled as drawn. For the `raurfang/*` looks, `tools/pre
 `claude-mods` draws them; run it after a look, its message style or its code theme changes. They are
 not part of a look, so they need no new version.
 
+The page about Sidekick, the mascot, is `sidekick/`. Its sprites and `site/sidekick/cast.json`, which says who
+stands on which look, come from the mod: `node tools/preview/sidekick.mjs` in `claude-mods` writes them. Run it
+after a change to the mascot's art or to its choice of characters.
+
 The mock's code block and file diff wear the look's `codeTheme`; the diff keeps the look's background and
 row tints, as in the app. The colors come from `scripts/code-themes.json`,
 which `scripts/build-code-themes.mjs` writes with shiki, the highlighter the app uses. The `claude-*`,

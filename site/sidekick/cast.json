@@ -1,0 +1,124 @@
+{
+  "version": "0.20.2",
+  "moods": {
+    "asleep": {
+      "frames": 32,
+      "fps": 8
+    },
+    "drowsy": {
+      "frames": 32,
+      "fps": 8
+    },
+    "hop": {
+      "frames": 26,
+      "fps": 12
+    },
+    "bounce": {
+      "frames": 21,
+      "fps": 16
+    },
+    "lantern": {
+      "frames": 32,
+      "fps": 16
+    },
+    "cheer": {
+      "frames": 36,
+      "fps": 14
+    },
+    "sad": {
+      "frames": 36,
+      "fps": 8
+    },
+    "call": {
+      "frames": 44,
+      "fps": 12
+    }
+  },
+  "characters": [
+    {
+      "id": "led",
+      "name": "a green LED",
+      "looks": [
+        "breadboard"
+      ]
+    },
+    {
+      "id": "cup",
+      "name": "a coffee cup",
+      "looks": [
+        "candy-console"
+      ]
+    },
+    {
+      "id": "zebra",
+      "name": "a zebra",
+      "looks": [
+        "datamatics"
+      ]
+    },
+    {
+      "id": "robot",
+      "name": "a robot",
+      "looks": [
+        "factory-floor"
+      ]
+    },
+    {
+      "id": "arcade",
+      "name": "an arcade cabinet",
+      "looks": [
+        "night-drive",
+        "night-drive-vector"
+      ]
+    },
+    {
+      "id": "owl",
+      "name": "an owl conductor",
+      "looks": [
+        "night-transit"
+      ]
+    },
+    {
+      "id": "fox",
+      "name": "a fox",
+      "looks": [
+        "pixel-almanac"
+      ]
+    },
+    {
+      "id": "bear",
+      "name": "a polar bear cub",
+      "looks": [
+        "winter-cottage",
+        "winter-cottage-painted"
+      ]
+    }
+  ],
+  "mushrooms": [
+    {
+      "id": "fly-agaric",
+      "name": "a fly agaric",
+      "model": "Opus"
+    },
+    {
+      "id": "chanterelle",
+      "name": "a chanterelle",
+      "model": "Sonnet"
+    },
+    {
+      "id": "puffball",
+      "name": "a puffball",
+      "model": "Haiku"
+    },
+    {
+      "id": "morel",
+      "name": "a morel",
+      "model": "Fable"
+    },
+    {
+      "id": "button",
+      "name": "a button mushroom",
+      "model": null
+    }
+  ]
+}
